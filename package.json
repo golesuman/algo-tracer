@@ -1,0 +1,13 @@
+{
+  "name": "algo-tracer",
+  "private": true,
+  "type": "module",
+  "description": "Algo Tracer — classic LeetCode patterns traced step by step with animated views and narrated Python.",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "validate": "node tests/validate-data.mjs",
+    "test": "node tests/validate-data.mjs",
+    "smoke": "python3 tests/smoke.py",
+    "shots": "python3 tests/smoke.py --shots"
+  }
+}

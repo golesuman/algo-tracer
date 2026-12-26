@@ -1,0 +1,3894 @@
+// Algo Tracer — problem catalogue and pure trace builders.
+//
+// This module is deliberately node-safe: it touches no DOM, no timers and no
+// storage, so `tests/validate-data.mjs` can import it and run every builder.
+//
+// Every builder simulates the algorithm it displays and returns the frames.
+// The final frame carries `answer` (the value the simulated code returned) and
+// the validator compares it with the problem's `expected` field.
+
+// Techniques and data structures are separate axes: a problem is tagged with
+// one or more topics (what the solution does) and one or more structures (what
+// it works on). The sidebar groups by whichever axis the reader chooses.
+export const TOPICS = [
+  'Hash Map',
+  'One Pass',
+  'Stack',
+  'Monotonic Stack',
+  'Sliding Window',
+  "Kadane's",
+  'Prefix & Suffix',
+  'Two Pointers',
+  'Binary Search',
+  'Dynamic Programming',
+  'Recursion & DFS',
+  'Graph Traversal',
+  'Heap',
+  'Sort & Sweep',
+  'Greedy',
+];
+
+export const STRUCTURES = [
+  'Array',
+  'String',
+  'Hash Table',
+  'Stack',
+  'Linked List',
+  'Matrix',
+  'Tree',
+  'Heap',
+];
+
+export const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
+
+// Cell states for the `array` view. `bad` marks a conflict, `window` the live
+// window, `dim` / `skip` territory that has been ruled out.
+export const CELL_STATES = ['idle', 'active', 'good', 'bad', 'window', 'dim', 'skip'];
+
+// Grid cells: `dim` reads as water, `visited` as land already flooded.
+export const GRID_STATES = ['idle', 'active', 'good', 'bad', 'visited', 'dim'];
+
+// Tree nodes: `window` marks a call waiting on the stack, `dim` unvisited.
+export const TREE_STATES = ['idle', 'active', 'good', 'bad', 'dim', 'window'];
+
+// Heap nodes reuse the same state vocabulary as the tree.
+export const HEAP_STATES = ['idle', 'active', 'good', 'bad', 'dim', 'window'];
+
+export const VIEW_KINDS = [
+  'array',
+  'pointers',
+  'window',
+  'stack',
+  'hashmap',
+  'linkedlist',
+  'bars',
+  'grid',
+  'tree',
+  'heap',
+  'vars',
+  'annotation',
+];
+
+export const TONES = ['accent', 'teal', 'gold', 'neutral'];
+
+/* ------------------------------------------------------------------ */
+/* Small builders for view objects (plain data, no DOM)               */
+/* ------------------------------------------------------------------ */
+
+const arr = (label, values, states) => ({
+  kind: 'array',
+  label,
+  cells: values.map((v, i) => ({ v, state: states[i] || 'idle' })),
+});
+
+const ptrs = (size, items) => ({
+  kind: 'pointers',
+  size,
+  items: items.map((p) => ({ tone: 'accent', ...p })),
+});
+
+// r < l draws an empty window (keeps the lane height stable).
+const win = (size, l, r, tone = 'gold') => ({ kind: 'window', size, l, r, tone });
+
+const stackView = (label, items, slots) => ({ kind: 'stack', label, slots, items });
+
+const mapView = (label, entries) => ({ kind: 'hashmap', label, entries });
+
+// `next`, when present, lists each node's successor index (or null) so a trace
+// can show links being rewired instead of the default 0 → 1 → … chain.
+const llView = (nodes, pointers, cycleTo, next) => {
+  const v = { kind: 'linkedlist', nodes, pointers, cycleTo };
+  if (next !== undefined) v.next = next;
+  return v;
+};
+
+const barsView = (min, max, rows, caption, slots, label = 'intervals') => ({
+  kind: 'bars',
+  label,
+  min,
+  max,
+  rows,
+  caption,
+  slots: Math.max(slots ?? rows.length, rows.length),
+});
+
+const annot = (text, index, size, tone = 'accent') => ({ kind: 'annotation', text, index, size, tone });
+
+const gridView = (label, cells, cursorRow = null) => ({
+  kind: 'grid',
+  label,
+  rows: cells.length,
+  cols: cells[0].length,
+  cells,
+  cursorRow,
+});
+
+const treeView = (nodes, pointers = []) => ({ kind: 'tree', nodes, pointers });
+
+const heapView = (label, items, slots) => ({
+  kind: 'heap',
+  label,
+  slots: Math.max(slots ?? items.length, items.length, 1),
+  items,
+});
+
+const vars = (values) =>
+  Object.entries(values).map(([name, value]) => ({ name, value: String(value) }));
+
+const varsView = (values) => ({ kind: 'vars', items: vars(values) });
+
+/* ------------------------------------------------------------------ */
+/* Tiny helpers used inside builders                                  */
+/* ------------------------------------------------------------------ */
+
+// paint(n, base, { 3: 'active' }) -> array of n states with overrides.
+function paint(n, base = 'idle', overrides = {}) {
+  const out = Array(n).fill(base);
+  for (const key of Object.keys(overrides)) out[Number(key)] = overrides[key];
+  return out;
+}
+
+// fill(states, from, to, state) -> mutates and returns states for indices from..to.
+function fill(states, from, to, state) {
+  const lo = Math.max(0, from);
+  const hi = Math.min(states.length - 1, to);
+  for (let i = lo; i <= hi; i++) states[i] = state;
+  return states;
+}
+
+const iv = (pair) => `[${pair[0]}, ${pair[1]}]`;
+
+// signed(-2) -> "(-2)", signed(1) -> "1": keeps sums like "1 + (-3) = -2" readable.
+const signed = (x) => (x < 0 ? `(${x})` : `${x}`);
+
+// spanText(3, 6) -> "indices 3-6", spanText(1, 1) -> "index 1".
+const spanText = (a, b) => (a === b ? `index ${a}` : `indices ${a}-${b}`);
+
+/* ================================================================== */
+/* 1. Two Sum — LC 1, Easy, Hash Map                                   */
+/* ================================================================== */
+
+const twoSum = {
+  id: 'two-sum',
+  lc: 1,
+  title: 'Two Sum',
+  shortTitle: 'Two Sum',
+  difficulty: 'Easy',
+  topics: ['Hash Map'],
+  structures: ['Array', 'Hash Table'],
+  tags: ['array', 'hash map'],
+  statement:
+    'You are given a list of integers and a target sum. Return the positions of the two entries that add up to the target; exactly one pair works, and the same entry cannot be used twice.',
+  sample: {
+    input: { nums: [2, 7, 11, 15], target: 9 },
+    answer: [0, 1],
+    inputText: 'nums = [2,7,11,15], target = 9',
+    answerText: '[0, 1]',
+  },
+  expected: [0, 1],
+  complexity: { time: 'O(n)', space: 'O(n)' },
+  code: [
+    'def two_sum(nums, target):',
+    '    seen = {}',
+    '    for i, x in enumerate(nums):',
+    '        need = target - x',
+    '        if need in seen:',
+    '            return [seen[need], i]',
+    '        seen[x] = i',
+    '    return []',
+  ],
+  buildTrace(sample) {
+    const { nums, target } = sample.input;
+    const n = nums.length;
+    const frames = [];
+    const seen = {};
+    const states = Array(n).fill('idle');
+
+    const push = (line, note, { i = null, mapStates = {}, v = {}, finalAnswer } = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, states),
+          ptrs(n, i === null ? [] : [{ name: 'i', index: i, tone: 'accent' }]),
+          mapView(
+            'seen',
+            Object.entries(seen).map(([k, val]) => ({ k, v: val, state: mapStates[k] || 'idle' }))
+          ),
+          varsView({
+            target,
+            i: i === null ? '—' : i,
+            x: i === null ? '—' : nums[i],
+            need: v.need ?? '—',
+            answer: v.answer ?? '—',
+          }),
+        ],
+      };
+      if (finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(
+      2,
+      'seen is empty: nothing has been visited yet, and target = ' + target + ' is the sum every pair must reach.'
+    );
+
+    for (let i = 0; i < n; i++) {
+      const x = nums[i];
+      states[i] = 'active';
+      push(3, `i = ${i}: read x = nums[${i}] = ${x}.`, { i });
+
+      const need = target - x;
+      push(4, `need = target - x = ${target} - ${x} = ${need}. The only value that could complete this pair is ${need}.`, {
+        i,
+        v: { need },
+      });
+
+      const has = Object.prototype.hasOwnProperty.call(seen, need);
+      const partner = seen[need];
+      push(
+        5,
+        has
+          ? `${need} is in seen at index ${partner} - a partner for nums[${i}] = ${x}.`
+          : `${need} is not in seen, so no earlier number can pair with nums[${i}] = ${x}.`,
+        { i, v: { need }, mapStates: has ? { [need]: 'good' } : {} }
+      );
+
+      if (has) {
+        states[partner] = 'good';
+        states[i] = 'good';
+        const answer = [partner, i];
+        push(
+          6,
+          `Return [seen[${need}], ${i}] = [${partner}, ${i}]: nums[${partner}] = ${nums[partner]} plus nums[${i}] = ${x} makes ${target}.`,
+          { i, v: { need, answer: `[${partner}, ${i}]` }, mapStates: { [need]: 'good' }, finalAnswer: answer }
+        );
+        return frames;
+      }
+
+      seen[x] = i;
+      states[i] = 'good';
+      push(7, `No partner yet, so remember this value: seen[${x}] = ${i}.`, {
+        i,
+        v: { need },
+        mapStates: { [x]: 'active' },
+      });
+    }
+
+    // Only reached when no pair exists (the brief's sample returns inside the loop).
+    push(
+      8,
+      `The loop is over and every earlier value has been checked: no two entries add up to ${target}. Return [] - no pair exists.`,
+      { v: { need: '—', answer: '[]' }, finalAnswer: [] }
+    );
+    return frames;
+  },
+  insight:
+    'The map stores every value you have already walked past, keyed by itself, so "have I seen this number, and where?" costs O(1) on average. Standing on index i with value x, exactly one partner can finish the pair: target - x. Because you look before you insert, the current element can never be paired with itself, and one left-to-right pass is enough.',
+  ladder: [
+    {
+      label: 'Check every pair',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'Two nested loops over (i, j); fine for n up to about 10³, and an honest sentence to open with.',
+    },
+    {
+      label: 'Sort, then two pointers',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Sort value-and-index pairs and squeeze from both ends; loses the original order unless you carry indices along.',
+    },
+    {
+      label: 'One pass with a hash map',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Trade O(n) memory for a single scan; the expected answer, and the one traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'What if the input is already sorted?',
+      a: 'Skip the map and use two pointers at both ends: if the sum is too small move the left pointer inward, if it is too large move the right one. O(n) time and O(1) extra space.',
+    },
+    {
+      q: 'What if the numbers arrive as a stream?',
+      a: 'The same map works online: for each new value x, check whether target - x is already stored, then insert x. You answer as soon as a partner appears, at the cost of remembering every value seen so far.',
+    },
+    {
+      q: 'What if the same element could be picked twice?',
+      a: 'The order of the two steps matters: testing need in seen before storing x guarantees the current index is not in the map yet, so nums[i] never pairs with itself. With target = 2 * x and only one x in the array, the correct answer is "no pair".',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 2. Longest Substring Without Repeating Characters — LC 3            */
+/* ================================================================== */
+
+const longestSubstring = {
+  id: 'longest-substring',
+  lc: 3,
+  title: 'Longest Substring Without Repeating Characters',
+  shortTitle: 'Longest Substring',
+  difficulty: 'Medium',
+  topics: ['Sliding Window'],
+  structures: ['String', 'Hash Table'],
+  tags: ['string', 'sliding window', 'hash map'],
+  statement:
+    'Given a string, find how long the longest run of consecutive characters is that contains no character twice.',
+  sample: {
+    input: { s: 'abcabcbb' },
+    answer: 3,
+    inputText: 's = "abcabcbb"',
+    answerText: '3  ("abc")',
+  },
+  expected: 3,
+  complexity: { time: 'O(n)', space: 'O(min(n, Σ))' },
+  code: [
+    'def length_of_longest_substring(s):',
+    '    last = {}',
+    '    l = best = 0',
+    '    for r, ch in enumerate(s):',
+    '        if ch in last and last[ch] >= l:',
+    '            l = last[ch] + 1',
+    '        last[ch] = r',
+    '        best = max(best, r - l + 1)',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const chars = Array.from(sample.input.s);
+    const n = chars.length;
+    const frames = [];
+    const last = {};
+    let l = 0;
+    let best = 0;
+    let bestStart = 0;
+    let bestEnd = 0;
+
+    const windowStates = (endR, overrides = {}) => {
+      const st = Array(n).fill('idle');
+      fill(st, 0, l - 1, 'skip');
+      fill(st, l, endR, 'window');
+      for (const key of Object.keys(overrides)) st[Number(key)] = overrides[key];
+      return st;
+    };
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('s', chars, o.states ?? Array(n).fill('idle')),
+          ptrs(n, o.ptrs ?? []),
+          win(n, o.winL ?? l, o.winR ?? -1, o.tone ?? 'gold'),
+          mapView(
+            'last',
+            Object.entries(last).map(([k, v]) => ({ k, v, state: (o.mapStates ?? {})[k] ?? 'idle' }))
+          ),
+          varsView({
+            l: o.lShown ?? l,
+            r: o.r ?? '—',
+            ch: o.ch ?? '—',
+            best: o.bestShown ?? best,
+            len: o.len ?? '—',
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'last = {}: no character has been seen yet. The window s[l..r] is the stretch we keep repeat-free.', {
+      winL: 0,
+      winR: -1,
+    });
+    push(3, 'l = 0 and best = 0: the window starts before index 0 with length 0.', {
+      ptrs: [{ name: 'l', index: 0, tone: 'teal' }],
+      winL: 0,
+      winR: -1,
+    });
+
+    for (let r = 0; r < n; r++) {
+      const ch = chars[r];
+      const seenBefore = Object.prototype.hasOwnProperty.call(last, ch);
+      const prev = last[ch];
+      const inside = seenBefore && prev >= l;
+      const chLabel = `'${ch}'`;
+      // Built at push time on purpose: l moves mid-iteration, and every frame must
+      // show the pointer on the same column as the window bar and the vars strip.
+      const livePtrs = () => [
+        { name: 'l', index: l, tone: 'teal' },
+        { name: 'r', index: r, tone: 'accent' },
+      ];
+
+      if (inside) {
+        push(
+          5,
+          `r = ${r} reads '${ch}', and last['${ch}'] = ${prev} is still inside the window (l = ${l}), so this '${ch}' is a repeat.`,
+          {
+            ptrs: livePtrs(),
+            winL: l,
+            winR: r - 1,
+            r,
+            ch: chLabel,
+            states: windowStates(r - 1, { [r]: 'active', [prev]: 'bad' }),
+            mapStates: { [ch]: 'bad' },
+          }
+        );
+        l = prev + 1;
+        push(6, `last['${ch}'] = ${prev}, so jump l to ${prev} + 1 = ${l}: index ${prev} leaves the window.`, {
+          ptrs: livePtrs(),
+          winL: l,
+          winR: r,
+          r,
+          ch: chLabel,
+          states: windowStates(r),
+          mapStates: { [ch]: 'bad' },
+        });
+      } else {
+        push(
+          5,
+          seenBefore
+            ? `r = ${r} reads '${ch}'; last['${ch}'] = ${prev} lies left of l = ${l}, so it is outside the window - the window can grow.`
+            : `r = ${r} reads '${ch}'; '${ch}' is not in last, so the window can grow.`,
+          {
+            ptrs: livePtrs(),
+            winL: l,
+            winR: r - 1,
+            r,
+            ch: chLabel,
+            states: windowStates(r - 1, { [r]: 'active' }),
+          }
+        );
+      }
+
+      last[ch] = r;
+      push(7, `Record the newest position: last['${ch}'] = ${r}.`, {
+        ptrs: livePtrs(),
+        winL: l,
+        winR: r,
+        r,
+        ch: chLabel,
+        states: windowStates(r),
+        mapStates: { [ch]: 'active' },
+      });
+
+      const prevBest = best;
+      const len = r - l + 1;
+      if (len > best) {
+        best = len;
+        bestStart = l;
+        bestEnd = r;
+      }
+      const sub = chars.slice(l, r + 1).join('');
+      push(8, `Window [${l}..${r}] is '${sub}', length ${r} - ${l} + 1 = ${len}; best = max(${prevBest}, ${len}) = ${best}.`, {
+        ptrs: livePtrs(),
+        winL: l,
+        winR: r,
+        r,
+        ch: chLabel,
+        len,
+        states: windowStates(r),
+        mapStates: { [ch]: 'active' },
+      });
+    }
+
+    const bestStr = chars.slice(bestStart, bestEnd + 1).join('');
+    const goodCells = {};
+    for (let k = bestStart; k <= bestEnd; k++) goodCells[k] = 'good';
+    push(9, `Return best = ${best}: the longest repeat-free window was '${bestStr}' at ${spanText(bestStart, bestEnd)}.`, {
+      ptrs: [],
+      winL: bestStart,
+      winR: bestEnd,
+      tone: 'teal',
+      len: '—',
+      states: paint(n, 'dim', goodCells),
+      v: { l: '—', r: '—', ch: '—', answer: String(best) },
+      finalAnswer: best,
+    });
+    return frames;
+  },
+  insight:
+    'The window s[l..r] is always repetition-free. When the new character ch already sits inside it at index k, no substring that starts at or before k can stay unique once ch is appended, so l jumps straight past k and never moves backward. Each index enters and leaves the window once, which is what makes the scan linear.',
+  ladder: [
+    {
+      label: 'Check every substring',
+      complexity: 'O(n²) time · O(n) space',
+      note: 'For each start, grow a set until a repeat appears; fine for a few hundred characters, too slow beyond.',
+    },
+    {
+      label: 'Window with a set that shrinks one step at a time',
+      complexity: 'O(n) time · O(min(n, Σ)) space',
+      note: 'While ch is still in the set, move l right and delete its character; same bound, but l walks instead of jumping.',
+    },
+    {
+      label: 'Window with last-seen indices',
+      complexity: 'O(n) time · O(min(n, Σ)) space',
+      note: 'Jump l directly past the previous ch in one step; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'How would you also return the substring itself?',
+      a: 'Remember the window start whenever best improves, then slice s[best_start : best_start + best] at the end. The scan itself does not change.',
+    },
+    {
+      q: 'What does Σ mean in the space bound?',
+      a: 'The alphabet size. The map holds at most one entry per distinct character, so its size is min(n, Σ): bounded by the alphabet on the one hand and by the string length on the other.',
+    },
+    {
+      q: 'What about "longest substring with at most k distinct characters"?',
+      a: 'Keep the same window, swap the validity test: grow r freely, and while the map has more than k keys move l right and decrement that character\'s count, deleting it at zero. The widest valid window is the answer.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 3. Valid Parentheses — LC 20, Easy, Stack                           */
+/* ================================================================== */
+
+const validParentheses = {
+  id: 'valid-parentheses',
+  lc: 20,
+  title: 'Valid Parentheses',
+  shortTitle: 'Valid Parentheses',
+  difficulty: 'Easy',
+  topics: ['Stack'],
+  structures: ['String', 'Stack'],
+  tags: ['string', 'stack'],
+  statement:
+    'Given a string made only of the characters ( ) [ ] { }, decide whether every opening bracket is closed later by the matching kind, in the right order.',
+  sample: {
+    input: { s: '([]{})' },
+    answer: true,
+    inputText: 's = "([]{})"',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(n)', space: 'O(n)' },
+  code: [
+    'def is_valid(s):',
+    '    pairs = {")": "(", "]": "[", "}": "{"}',
+    '    stack = []',
+    '    for i, ch in enumerate(s):',
+    '        if ch not in pairs:',
+    '            stack.append(ch)',
+    '            continue',
+    '        want = pairs[ch]',
+    '        if not stack or stack[-1] != want:',
+    '            return False',
+    '        stack.pop()',
+    '    return len(stack) == 0',
+  ],
+  buildTrace(sample) {
+    const chars = Array.from(sample.input.s);
+    const n = chars.length;
+    const openers = { '(': ')', '[': ']', '{': '}' };
+    const pairs = { ')': '(', ']': '[', '}': '{' };
+    const frames = [];
+    const stack = []; // indices of openers currently on the stack
+    const closed = Array(n).fill(false);
+
+    const stackText = () => stack.map((k) => `'${chars[k]}'`).join(' → ');
+    const states = (i, extra = {}) => {
+      const st = Array(n).fill('idle');
+      for (let k = 0; k < n; k++) if (closed[k]) st[k] = 'good';
+      for (const k of stack) st[k] = 'window';
+      if (i !== null) st[i] = 'active';
+      for (const key of Object.keys(extra)) st[Number(key)] = extra[key];
+      return st;
+    };
+
+    const push = (line, note, { i = null, ch = '—', check = false, v = {}, finalAnswer } = {}) => {
+      const topIdx = stack.length ? stack[stack.length - 1] : null;
+      const items = stack.map((k, idx) => ({
+        v: chars[k],
+        state: check && idx === stack.length - 1 ? 'active' : 'window',
+      }));
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('s', chars, states(i)),
+          ptrs(n, i === null ? [] : [{ name: 'i', index: i, tone: 'accent' }]),
+          stackView('stack', items, 3),
+          varsView({
+            i: i === null ? '—' : i,
+            ch,
+            top: topIdx === null ? '—' : `'${chars[topIdx]}'`,
+            size: stack.length,
+            ...v,
+          }),
+        ],
+      };
+      if (finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(
+      2,
+      "pairs maps each closing bracket to the opener it needs: ')', ']' and '}' look up '(', '[' and '{'.",
+      { ch: '—' }
+    );
+    push(3, 'stack = []: nothing is waiting to be closed yet, and no character has been read.', { ch: '—' });
+
+    for (let i = 0; i < n; i++) {
+      const ch = chars[i];
+      const chLabel = `'${ch}'`;
+      if (openers[ch]) {
+        push(5, `ch = ${chLabel} is not in pairs, so it is an opening bracket and takes the push branch.`, {
+          i,
+          ch: chLabel,
+        });
+        stack.push(i);
+        push(6, `Push ${chLabel} onto the stack (bottom → top: ${stackText()}). It must be closed later.`, {
+          i,
+          ch: chLabel,
+        });
+      } else {
+        const want = pairs[ch];
+        const topIdx = stack.length ? stack[stack.length - 1] : null;
+        const top = topIdx === null ? null : chars[topIdx];
+        const ok = top !== null && top === want;
+        push(8, `${chLabel} is a closer, so look up the opener it needs: pairs['${ch}'] = '${want}'.`, {
+          i,
+          ch: chLabel,
+        });
+        push(
+          9,
+          ok
+            ? `Is the stack empty, or is its top something other than '${want}'? No: stack[-1] is '${top}' - they match, so no early False.`
+            : `Is the stack empty, or is its top something other than '${want}'? Yes: ${top === null ? 'the stack is empty' : `stack[-1] is '${top}'`} - return False.`,
+          { i, ch: chLabel, check: true }
+        );
+        if (!ok) {
+          push(10, `Return False: ${chLabel} at index ${i} cannot be matched.`, {
+            i,
+            ch: chLabel,
+            v: { answer: 'false' },
+            finalAnswer: false,
+          });
+          return frames;
+        }
+        const popped = stack.pop();
+        closed[popped] = true;
+        closed[i] = true;
+        push(
+          11,
+          `Pop '${top}': indices ${popped} and ${i} are a matched pair. ${
+            stack.length ? `The stack now holds ${stackText()}.` : 'The stack is empty again.'
+          }`,
+          { i, ch: chLabel, v: {} }
+        );
+      }
+    }
+
+    const lastIdx = n > 0 ? n - 1 : null;
+    const lastCh = n > 0 ? `'${chars[n - 1]}'` : '—';
+    if (stack.length === 0) {
+      push(12, 'The loop is over and the stack is empty, so len(stack) == 0 is True: every opener was closed in the right order.', {
+        i: lastIdx,
+        ch: lastCh,
+        v: { answer: 'true' },
+        finalAnswer: true,
+      });
+    } else {
+      push(
+        12,
+        `The loop is over, but the stack still holds ${stackText()} (${stack.length} unclosed opener${stack.length === 1 ? '' : 's'}), so len(stack) == 0 is False.`,
+        { i: lastIdx, ch: lastCh, v: { answer: 'false' }, finalAnswer: false }
+      );
+    }
+    return frames;
+  },
+  insight:
+    'A closing bracket has to match the most recent opener that is still unclosed, and a stack hands you exactly that element in O(1). If a closer arrives when the stack is empty, or its top is a different kind of bracket, nothing later in the string can repair it - so returning False immediately is safe. At the end, every opener must have been popped.',
+  ladder: [
+    {
+      label: 'Repeatedly delete "()", "[]", "{}"',
+      complexity: 'O(n²) time · O(n) space',
+      note: 'A stack-free trick: keep removing adjacent pairs until nothing changes; each pass rescans the whole string.',
+    },
+    {
+      label: 'Count openers and closers per type',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Works for a single bracket type; with three types, "([)]" passes every count and is still invalid. Tempting, but wrong.',
+    },
+    {
+      label: 'Stack of openers',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Push openers, match and pop on closers; each character is pushed and popped at most once.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why return False immediately on a mismatch instead of finishing the scan?',
+      a: 'A closer can only pair with the current top of the stack. Once that top is the wrong kind, no later character can change it, so the input is already invalid.',
+    },
+    {
+      q: 'What if there is only one type of bracket?',
+      a: 'The stack collapses to a counter: +1 for an opener, -1 for a closer, never negative and zero at the end. With several types, order matters, so you need the stack.',
+    },
+    {
+      q: 'How would you return the matching pairs, not just yes or no?',
+      a: 'Store indices on the stack instead of characters and record (open_index, close_index) each time you pop. Every opener is popped once, so all pairs come out in O(n).',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 4. Maximum Subarray — LC 53, Medium, Kadane's algorithm             */
+/* ================================================================== */
+
+const maximumSubarray = {
+  id: 'maximum-subarray',
+  lc: 53,
+  title: 'Maximum Subarray',
+  shortTitle: 'Maximum Subarray',
+  difficulty: 'Medium',
+  topics: ['Kadane\'s'],
+  structures: ['Array'],
+  tags: ['array', 'dynamic programming', 'kadane'],
+  statement:
+    'Given an array that mixes positive and negative integers, find the largest sum that any non-empty contiguous block of elements can reach.',
+  sample: {
+    input: { nums: [-2, 1, -3, 4, -1, 2, 1, -5, 4] },
+    answer: 6,
+    inputText: 'nums = [-2,1,-3,4,-1,2,1,-5,4]',
+    answerText: '6  ([4,-1,2,1])',
+  },
+  expected: 6,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def max_subarray(nums):',
+    '    cur = best = nums[0]',
+    '    for i in range(1, len(nums)):',
+    '        cur = max(nums[i], cur + nums[i])',
+    '        best = max(best, cur)',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const n = nums.length;
+    const frames = [];
+    let cur = nums[0];
+    let best = nums[0];
+    let start = 0;
+    let bestStart = 0;
+    let bestEnd = 0;
+    let curEnd = 0;
+    let i = null;
+
+    const paintFrame = () => {
+      const st = Array(n).fill('idle');
+      fill(st, start, curEnd, 'window');
+      fill(st, bestStart, bestEnd, 'good');
+      return st;
+    };
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, paintFrame()),
+          win(n, start, curEnd, 'gold'),
+          annot(o.annotText ?? '', o.ax ?? 0, n, o.tone ?? 'accent'),
+          varsView({
+            i: i === null ? '—' : i,
+            cur,
+            best,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `Seed both values with the first element: cur = best = nums[0] = ${nums[0]}. The current window is just index 0.`);
+
+    for (let k = 1; k < n; k++) {
+      const x = nums[k];
+      i = k;
+      const prevCur = cur;
+      const extendSum = prevCur + x;
+      const restart = extendSum < x; // identical to cur < 0, but shown as the max() comparison
+      if (restart) {
+        cur = x;
+        start = k;
+      } else {
+        cur = extendSum;
+      }
+      curEnd = k;
+
+      push(
+        4,
+        restart
+          ? `i = ${k}, nums[${k}] = ${x}. Extending gives ${signed(prevCur)} + ${signed(x)} = ${extendSum}, less than ${x} on its own, so the window restarts at index ${k}: cur = ${x}.`
+          : extendSum === x
+            ? `i = ${k}, nums[${k}] = ${x}. Extending gives ${signed(prevCur)} + ${signed(x)} = ${extendSum}, exactly as good as starting fresh at ${x}, so the window grows to [${start}..${k}]: cur = ${cur}.`
+            : `i = ${k}, nums[${k}] = ${x}. Extending gives ${signed(prevCur)} + ${signed(x)} = ${extendSum}, which beats starting fresh at ${x}, so the window grows to [${start}..${k}]: cur = ${cur}.`,
+        {
+          annotText: restart
+            ? `restart at index ${k}: cur = ${x}`
+            : `extend: ${signed(prevCur)} + ${signed(x)} = ${cur}`,
+          ax: k,
+          tone: restart ? 'accent' : 'gold',
+        }
+      );
+
+      const prevBest = best;
+      const improved = cur > prevBest;
+      if (improved) {
+        best = cur;
+        bestStart = start;
+        bestEnd = k;
+      }
+      push(
+        5,
+        improved
+          ? `cur = ${cur} beats best = ${prevBest}, so best becomes ${best}: the new best subarray is [${nums
+              .slice(bestStart, bestEnd + 1)
+              .join(', ')}] at ${spanText(bestStart, bestEnd)}.`
+          : `cur = ${cur} does not beat best = ${best}, so best stays ${best}.`,
+        {
+          annotText: improved ? `new best: ${best}` : `best stays ${best}`,
+          ax: k,
+          tone: improved ? 'teal' : 'neutral',
+        }
+      );
+    }
+
+    push(
+      6,
+      `Return best = ${best}: the subarray [${nums.slice(bestStart, bestEnd + 1).join(', ')}] at ${spanText(bestStart, bestEnd)}.`,
+      {
+        annotText: `best = ${best} over ${spanText(bestStart, bestEnd)}`,
+        ax: Math.floor((bestStart + bestEnd) / 2),
+        tone: 'teal',
+        v: { answer: String(best) },
+        finalAnswer: best,
+      }
+    );
+    return frames;
+  },
+  insight:
+    'Every subarray that ends at index i is either the best subarray ending at i - 1 with nums[i] appended, or nums[i] alone - there is no third option. So one number (cur) describes the best sum ending here, and a second (best) remembers the largest cur ever seen. A negative cur only drags the next element down, which is why restarting beats extending it.',
+  ladder: [
+    {
+      label: 'Check every subarray',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'Two nested loops adding up each start; fine for a few thousand elements in a timed test.',
+    },
+    {
+      label: 'Divide and conquer',
+      complexity: 'O(n log n) time · O(log n) space',
+      note: 'Best of the left half, the right half, or a sum crossing the middle; useful when a merge step is part of the story.',
+    },
+    {
+      label: "Kadane's one pass",
+      complexity: 'O(n) time · O(1) space',
+      note: 'Carry only the best sum ending here and restart whenever cur turns negative; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'What if every number is negative?',
+      a: 'The traced code still works: cur and best are seeded with nums[0], so it returns the single largest element. Seeding with 0 instead would wrongly return 0 for an all-negative array.',
+    },
+    {
+      q: 'How would you return the subarray itself, not just its sum?',
+      a: 'Track a start index: when the window restarts at i set start = i, and whenever best improves store best_start = start and best_end = i. The two pointers then delimit the answer.',
+    },
+    {
+      q: 'What if the array is circular?',
+      a: 'Either the best block does not wrap (plain Kadane) or it does, and then it equals the total sum minus the smallest subarray sum. Return the larger of the two, guarding the all-negative case.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 5. Linked List Cycle — LC 141, Easy, Two Pointers                   */
+/* ================================================================== */
+
+const linkedListCycle = {
+  id: 'linked-list-cycle',
+  lc: 141,
+  title: 'Linked List Cycle',
+  shortTitle: 'Linked List Cycle',
+  difficulty: 'Easy',
+  topics: ['Two Pointers'],
+  structures: ['Linked List'],
+  tags: ['linked list', 'two pointers', 'fast and slow'],
+  statement:
+    'You are given the head of a singly linked list. Decide whether following next pointers from the head ever brings you back to a node you have already visited.',
+  sample: {
+    input: { values: [1, 2, 3, 4, 5], cycleTo: 2 },
+    answer: true,
+    inputText: '1 → 2 → 3 → 4 → 5, and 5 links back to 3',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def has_cycle(head):',
+    '    slow = fast = head',
+    '    while fast and fast.next:',
+    '        slow = slow.next',
+    '        fast = fast.next.next',
+    '        if slow is fast:',
+    '            return True',
+    '    return False',
+  ],
+  buildTrace(sample) {
+    const values = sample.input.values;
+    const cycleTo = sample.input.cycleTo ?? null;
+    const n = values.length;
+    const frames = [];
+    const next = (k) => (k === n - 1 ? cycleTo : k + 1);
+    let slow = 0;
+    let fast = 0;
+
+    // `fast` becomes null when it steps off the end of an acyclic list; the pointer
+    // is then simply not drawn and the vars strip reads "None" (as in Python).
+    const push = (line, note, o = {}) => {
+      const meetNode = o.meet ? slow : null;
+      const pointers = [];
+      if (slow !== null) pointers.push({ name: 'slow', node: slow, tone: 'teal' });
+      if (fast !== null) pointers.push({ name: 'fast', node: fast, tone: 'accent' });
+      const frame = {
+        line,
+        note,
+        views: [
+          llView(
+            values.map((v, k) => ({ v, state: k === meetNode ? 'good' : 'idle' })),
+            pointers,
+            cycleTo
+          ),
+          annot(o.annotText ?? '', o.ax ?? 0, n, o.tone ?? 'accent'),
+          varsView({
+            slow: slow === null ? 'None' : values[slow],
+            fast: fast === null ? 'None' : values[fast],
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(
+      2,
+      `slow and fast both start at the head, node ${values[0]} (index 0). If a cycle exists, the faster pointer will eventually lap the slower one.`,
+      {
+        ax: cycleTo ?? 0,
+        annotText: cycleTo === null ? 'the list ends at the last node' : `${values[n - 1]} links back to ${values[cycleTo]} - the list has a cycle`,
+      }
+    );
+
+    let guard = 0;
+    while (guard++ < 4 * n + 4) {
+      // `while fast and fast.next:` — either check can fail on an acyclic list.
+      if (fast === null) {
+        push(8, 'fast is None, so the while condition fails: return False, the list has no cycle.', {
+          v: { answer: 'false' },
+          finalAnswer: false,
+        });
+        return frames;
+      }
+      const afterFast = next(fast);
+      if (afterFast === null) {
+        push(
+          8,
+          `fast is on node ${values[fast]} and fast.next is None, so the while condition fails: return False, the list ends at node ${values[fast]} with no cycle.`,
+          { v: { answer: 'false' }, finalAnswer: false }
+        );
+        return frames;
+      }
+
+      push(
+        3,
+        `fast is on node ${values[fast]} and fast.next is node ${values[afterFast]} - not None, so two steps are available.`,
+        { ax: fast }
+      );
+
+      const prevSlow = slow;
+      slow = next(slow);
+      push(4, `slow takes one step: ${values[prevSlow]} → ${values[slow]}.`, { ax: slow });
+
+      const prevFast = fast;
+      fast = next(afterFast);
+      if (fast === null) {
+        // fast.next exists, but fast.next.next is None: the second step steps off the list.
+        push(5, `fast takes two steps: ${values[prevFast]} → ${values[afterFast]} → None - the second step steps off the end of the list.`, {
+          ax: afterFast,
+        });
+        push(6, `slow is on node ${values[slow]} and fast is None - not the same node, so keep going; the while check comes next.`, {
+          ax: slow,
+        });
+        continue; // the next pass sees fast === null and pushes the return-False frame
+      }
+      push(5, `fast takes two steps: ${values[prevFast]} → ${values[afterFast]} → ${values[fast]}.`, { ax: fast });
+
+      if (slow === fast) {
+        push(
+          6,
+          `slow and fast are both on node ${values[slow]} (index ${slow}) - they meet inside the cycle, so return True.`,
+          { meet: true, ax: slow, annotText: `slow and fast meet at node ${values[slow]} (index ${slow})`, tone: 'teal' }
+        );
+        push(
+          7,
+          `Return True: the fast pointer caught the slow one. On a list without a cycle, fast would have reached the end first.`,
+          {
+            meet: true,
+            ax: slow,
+            annotText: `meet at node ${values[slow]} (index ${slow})`,
+            tone: 'teal',
+            v: { answer: 'true' },
+            finalAnswer: true,
+          }
+        );
+        return frames;
+      }
+
+      push(6, `slow is on node ${values[slow]}, fast is on node ${values[fast]} - not the same node yet, so keep going.`, {
+        ax: fast,
+      });
+    }
+    throw new Error('linked-list-cycle: pointers never met - the builder would loop forever');
+  },
+  insight:
+    'If the list has a cycle, a pointer moving two steps for every one step of the other must eventually land on it: inside the cycle the gap between them shrinks by one node per round, so it reaches zero. If there is no cycle, the fast pointer runs off the end first. The positions of two pointers are the entire state, which is why the test needs no set and no mutation.',
+  ladder: [
+    {
+      label: 'Remember every node in a set',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Walk once and store nodes you have seen; simplest to write, fine when memory is cheap.',
+    },
+    {
+      label: 'Mark each node as visited',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Flag nodes in place; no extra memory, but it edits the caller\'s list, which many interviewers forbid.',
+    },
+    {
+      label: "Floyd's slow and fast pointers",
+      complexity: 'O(n) time · O(1) space',
+      note: 'Two speeds, no extra memory and no mutation; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why does the fast pointer take two steps instead of three?',
+      a: 'Three can fail: the gap then changes by two each round, and on a cycle of even length an odd gap never reaches zero - fast keeps hopping over slow. Two steps changes the gap by one, which visits every possible gap modulo the cycle length.',
+    },
+    {
+      q: 'How would you find the node where the cycle begins?',
+      a: 'After the meeting, put one pointer back at the head and advance both one step at a time; they meet again at the entry node. The fast pointer travelled twice as far, which makes the head-to-entry distance equal to the meeting-point-to-entry distance.',
+    },
+    {
+      q: 'How would you measure the length of the cycle?',
+      a: 'Keep one pointer at the meeting node and walk the other around the cycle until it returns to it, counting steps. That count is the cycle length.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 6. Best Time to Buy and Sell Stock — LC 121, Easy, One Pass         */
+/* ================================================================== */
+
+const bestTime = {
+  id: 'best-time-to-buy-sell-stock',
+  lc: 121,
+  title: 'Best Time to Buy and Sell Stock',
+  shortTitle: 'Buy & Sell Stock',
+  difficulty: 'Easy',
+  topics: ['One Pass'],
+  structures: ['Array'],
+  tags: ['array', 'one pass', 'greedy'],
+  statement:
+    'You are given the daily price of one stock. Pick one day to buy and a later day to sell and return the largest profit possible; if no profit can be made, return 0.',
+  sample: {
+    input: { prices: [7, 1, 5, 3, 6, 4] },
+    answer: 5,
+    inputText: 'prices = [7,1,5,3,6,4]',
+    answerText: '5  (buy at 1, sell at 6)',
+  },
+  expected: 5,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def max_profit(prices):',
+    "    min_price = float('inf')",
+    '    best = 0',
+    '    for i, p in enumerate(prices):',
+    '        min_price = min(min_price, p)',
+    '        best = max(best, p - min_price)',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const prices = sample.input.prices;
+    const n = prices.length;
+    const frames = [];
+    let minPrice = Infinity;
+    let minIdx = -1;
+    let best = 0;
+    let bestBuy = -1;
+    let bestSell = -1;
+    let i = null;
+    let profit = '—';
+    let bestShown = '—';
+    let buy = -1;
+    let sell = -1;
+
+    const push = (line, note, o = {}) => {
+      const st = Array(n).fill('idle');
+      const buyAt = o.buy ?? buy;
+      const sellAt = o.sell ?? sell;
+      if (buyAt >= 0) st[buyAt] = 'good';
+      if (sellAt >= 0) st[sellAt] = 'active';
+      for (const k of Object.keys(o.cells ?? {})) st[Number(k)] = o.cells[k];
+      const items = [];
+      if (buyAt >= 0) items.push({ name: 'buy', index: buyAt, tone: 'teal' });
+      if (sellAt >= 0) items.push({ name: 'sell', index: sellAt, tone: 'accent' });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('prices', prices, st),
+          ptrs(n, items),
+          varsView({
+            i: i === null ? '—' : i,
+            p: i === null ? '—' : prices[i],
+            min_price: minPrice === Infinity ? '∞' : minPrice,
+            profit,
+            best: bestShown,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'min_price starts at ∞: no price has been seen, so there is no cheapest day yet.');
+    bestShown = 0;
+    push(3, 'best = 0: choosing not to trade is always allowed, so the answer can never go negative.');
+
+    for (let k = 0; k < n; k++) {
+      i = k;
+      const p = prices[k];
+      profit = '—';
+      const prevMin = minPrice;
+      const newMin = p < minPrice;
+      if (newMin) {
+        minPrice = p;
+        minIdx = k;
+      }
+      buy = minIdx;
+      sell = k;
+      push(
+        5,
+        newMin
+          ? `Day i = ${k}, price ${p}: min_price = min(${prevMin === Infinity ? '∞' : prevMin}, ${p}) = ${minPrice} - a new cheapest day, so the buy pointer moves to index ${k}.`
+          : `Day i = ${k}, price ${p}: min_price = min(${minPrice}, ${p}) = ${minPrice} - day ${minIdx} is still the cheapest day so far.`,
+        { buy: minIdx, sell: k }
+      );
+
+      const prevBest = best;
+      const gain = p - minPrice;
+      profit = gain;
+      if (gain > best) {
+        best = gain;
+        bestBuy = minIdx;
+        bestSell = k;
+      }
+      bestShown = best;
+      push(
+        6,
+        gain > prevBest
+          ? `Selling today at ${p} after buying at ${minPrice} earns ${p} - ${minPrice} = ${gain}; best = max(${prevBest}, ${gain}) = ${best}.`
+          : `Selling today at ${p} after buying at ${minPrice} earns ${p} - ${minPrice} = ${gain}; best stays ${best}.`,
+        { buy: minIdx, sell: k }
+      );
+    }
+
+    if (bestBuy < 0) {
+      // Price never rose above an earlier day: best stayed 0 and no trade is made.
+      push(7, `Return best = ${best}: the price never rose above an earlier day, so the best trade is to not trade at all.`, {
+        buy: -1,
+        sell: -1,
+        v: { i: '—', p: '—', profit: '—', answer: String(best) },
+        finalAnswer: best,
+      });
+    } else {
+      push(7, `Return best = ${best}: buy on day ${bestBuy} at price ${prices[bestBuy]} and sell on day ${bestSell} at price ${prices[bestSell]}.`, {
+        buy: bestBuy,
+        sell: bestSell,
+        cells: { [bestBuy]: 'good', [bestSell]: 'good' },
+        v: { i: '—', p: '—', profit: '—', answer: String(best) },
+        finalAnswer: best,
+      });
+    }
+    return frames;
+  },
+  insight:
+    'Once the selling day is fixed, the best buy is simply the cheapest price before it. Sweeping left to right, min_price only ever looks at days already passed, so the rule "buy before you sell" is enforced by construction. One variable remembers the cheapest day so far, the other remembers the best profit, and every index is visited once.',
+  ladder: [
+    {
+      label: 'Try every buy and sell pair',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'Two nested loops; fine for a few thousand prices and a clear baseline to state first.',
+    },
+    {
+      label: 'Prefix minimum in one pass',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Update the cheapest price so far, then the best profit ending today; the version traced above.',
+    },
+    {
+      label: 'Max subarray of daily changes',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Profit equals the best sum of consecutive day-to-day gains; same bound, and it links this problem to Kadane\'s.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'What if you may complete at most two trades?',
+      a: 'Keep four numbers as you scan - buy1, sell1, buy2, sell2 - and update them in that order for every price. Still O(n) time and O(1) space; the generalisation to k trades is O(nk).',
+    },
+    {
+      q: 'What if each transaction carries a fee?',
+      a: 'Subtract the fee when you compute the profit for the selling day: best = max(best, p - min_price - fee). Nothing else in the loop changes.',
+    },
+    {
+      q: 'Is it ever better to buy and sell on the same day?',
+      a: 'That trade earns 0, and best already starts at 0, so "do nothing" covers it. On a strictly falling price list the answer is correctly 0.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 7. Search in Rotated Sorted Array — LC 33, Medium, Binary Search    */
+/* ================================================================== */
+
+const searchRotated = {
+  id: 'search-in-rotated-array',
+  lc: 33,
+  title: 'Search in Rotated Sorted Array',
+  shortTitle: 'Rotated Array Search',
+  difficulty: 'Medium',
+  topics: ['Binary Search'],
+  structures: ['Array'],
+  tags: ['array', 'binary search'],
+  statement:
+    'A strictly increasing array of distinct numbers was rotated at some unknown position. Given a target, return its index, or -1 when it is absent, in O(log n) time.',
+  sample: {
+    input: { nums: [4, 5, 6, 7, 0, 1, 2], target: 0 },
+    answer: 4,
+    inputText: 'nums = [4,5,6,7,0,1,2], target = 0',
+    answerText: '4',
+  },
+  expected: 4,
+  complexity: { time: 'O(log n)', space: 'O(1)' },
+  code: [
+    'def search(nums, target):',
+    '    l, r = 0, len(nums) - 1',
+    '    while l <= r:',
+    '        mid = (l + r) // 2',
+    '        if nums[mid] == target:',
+    '            return mid',
+    '        if nums[l] <= nums[mid]:',
+    '            if nums[l] <= target < nums[mid]:',
+    '                r = mid - 1',
+    '            else:',
+    '                l = mid + 1',
+    '        else:',
+    '            if nums[mid] < target <= nums[r]:',
+    '                l = mid + 1',
+    '            else:',
+    '                r = mid - 1',
+    '    return -1',
+  ],
+  buildTrace(sample) {
+    const { nums, target } = sample.input;
+    const n = nums.length;
+    const frames = [];
+    let l = 0;
+    let r = n - 1;
+    let mid = null;
+
+    const push = (line, note, o = {}) => {
+      const st = Array(n).fill('idle');
+      for (let k = 0; k < n; k++) if (k < l || k > r) st[k] = 'dim';
+      if (o.sorted) fill(st, o.sorted[0], o.sorted[1], 'window');
+      if (o.found !== undefined) st[o.found] = 'good';
+      else if (mid !== null) st[mid] = 'active';
+      const items = [
+        { name: 'l', index: l, tone: 'teal' },
+        { name: 'r', index: r, tone: 'gold' },
+      ];
+      if (mid !== null) items.push({ name: 'mid', index: mid, tone: 'accent' });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, st),
+          ptrs(n, items),
+          annot(o.annotText ?? '', o.ax ?? 0, n, o.tone ?? 'accent'),
+          varsView({
+            l,
+            r,
+            mid: mid === null ? '—' : mid,
+            midVal: mid === null ? '—' : nums[mid],
+            target,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `l = 0 and r = ${n - 1}: every index is still a candidate for target = ${target}.`, {
+      annotText: `searching for ${target}`,
+      ax: 0,
+      tone: 'neutral',
+    });
+
+    let guard = 0;
+    while (l <= r && guard++ < 4 * n + 8) {
+      mid = Math.floor((l + r) / 2);
+      push(4, `mid = (${l} + ${r}) // 2 = ${mid}, and nums[${mid}] = ${nums[mid]}.`, {
+        annotText: `mid = ${mid} → ${nums[mid]}`,
+        ax: mid,
+        tone: 'accent',
+      });
+
+      if (nums[mid] === target) {
+        push(5, `nums[${mid}] = ${nums[mid]} equals target ${target} - found it.`, {
+          found: mid,
+          annotText: `found ${target} at index ${mid}`,
+          ax: mid,
+          tone: 'teal',
+        });
+        push(6, `Return mid = ${mid}: nums[${mid}] = ${nums[mid]} is the target, so index ${mid} is the answer.`, {
+          found: mid,
+          annotText: `found ${target} at index ${mid}`,
+          ax: mid,
+          tone: 'teal',
+          v: { answer: String(mid) },
+          finalAnswer: mid,
+        });
+        return frames;
+      }
+
+      push(5, `nums[${mid}] = ${nums[mid]} is not target ${target}, so the answer is not at mid.`, {
+        annotText: `nums[${mid}] = ${nums[mid]} ≠ ${target}`,
+        ax: mid,
+        tone: 'accent',
+      });
+
+      if (nums[l] <= nums[mid]) {
+        const span = [l, mid];
+        const label = l === mid ? `index ${l} alone is sorted` : `indices ${l}-${mid} are sorted`;
+        push(
+          7,
+          `nums[l] = ${nums[l]} <= nums[mid] = ${nums[mid]}, so the left part is sorted: ${label}.`,
+          { sorted: span, annotText: `left half ${l}-${mid} sorted`, ax: Math.floor((l + mid) / 2), tone: 'gold' }
+        );
+        const inLeft = nums[l] <= target && target < nums[mid];
+        push(
+          8,
+          inLeft
+            ? `Is target ${target} inside [nums[l], nums[mid]) = [${nums[l]}, ${nums[mid]})? Yes: ${nums[l]} <= ${target} < ${nums[mid]}, so it can only be in ${l}-${mid - 1}.`
+            : `Is target ${target} inside [nums[l], nums[mid]) = [${nums[l]}, ${nums[mid]})? No: ${target} is outside that range, so the sorted left half cannot hold it.`,
+          {
+            sorted: span,
+            annotText: inLeft
+              ? `${target} ∈ [${nums[l]}, ${nums[mid]}) → go left`
+              : `${target} ∉ [${nums[l]}, ${nums[mid]}) → go right`,
+            ax: Math.floor((l + mid) / 2),
+            tone: inLeft ? 'teal' : 'accent',
+          }
+        );
+        if (inLeft) {
+          const oldR = r;
+          r = mid - 1;
+          push(9, `Set r = mid - 1 = ${r}: keep the sorted left part, and discard index ${mid} and everything above it (l = ${l}, r was ${oldR}).`, {
+            annotText: `keep ${l}-${r} · discard ${mid}-${oldR}`,
+            ax: Math.floor((l + r) / 2),
+            tone: 'teal',
+          });
+        } else {
+          const oldL = l;
+          l = mid + 1;
+          push(11, `Set l = mid + 1 = ${l}: the sorted left half cannot hold ${target}, so discard ${spanText(oldL, mid)}.`, {
+            annotText: `discard ${oldL}-${mid}`,
+            ax: Math.floor((oldL + mid) / 2),
+            tone: 'accent',
+          });
+        }
+      } else {
+        const span = [mid, r];
+        push(
+          13,
+          `nums[l] = ${nums[l]} > nums[mid] = ${nums[mid]}, so the rotation point is in the left part and the right part ${mid}-${r} is sorted.`,
+          { sorted: span, annotText: `right half ${mid}-${r} sorted`, ax: Math.floor((mid + r) / 2), tone: 'gold' }
+        );
+        const inRight = nums[mid] < target && target <= nums[r];
+        if (inRight) {
+          l = mid + 1;
+          push(14, `target ${target} lies in (nums[mid], nums[r]] = (${nums[mid]}, ${nums[r]}], so set l = mid + 1 = ${l} and keep the sorted right part.`, {
+            sorted: span,
+            annotText: `${nums[mid]} < ${target} <= ${nums[r]} → go right`,
+            ax: Math.floor((mid + r) / 2),
+            tone: 'teal',
+          });
+        } else {
+          // Capture the old range before r moves: the note and annotation must describe
+          // the bounds (mid, oldR] that were tested, not the shrunken range.
+          const oldR = r;
+          const rightEnd = nums[oldR];
+          r = mid - 1;
+          push(16, `The sorted right part spans (nums[mid], nums[r]] = (${nums[mid]}, ${rightEnd}], and target ${target} is not inside it, so set r = mid - 1 = ${r} and discard ${spanText(mid, oldR)}.`, {
+            annotText: `discard ${mid}-${oldR}`,
+            ax: Math.floor((mid + oldR) / 2),
+            tone: 'accent',
+          });
+        }
+      }
+    }
+    push(17, `l = ${l} is now greater than r = ${r}: the range is empty, so ${target} is not in the array. Return -1.`, {
+      annotText: 'range is empty → not found',
+      ax: 0,
+      tone: 'neutral',
+      v: { answer: '-1' },
+      finalAnswer: -1,
+    });
+    return frames;
+  },
+  insight:
+    'A rotated sorted array is two sorted runs glued together. Comparing nums[mid] with nums[l] tells you which run mid sits in, and therefore which half - [l..mid] or [mid..r] - is sorted. Inside a sorted half a single comparison decides whether target can be in it, so the other half can be thrown away. The kept range still contains target if it was in the array, and it halves every round.',
+  ladder: [
+    {
+      label: 'Linear scan',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Check every index; fine for n up to about 10⁴ and a sanity baseline before writing the binary search.',
+    },
+    {
+      label: 'Find the rotation point, then binary search',
+      complexity: 'O(log n) time · O(1) space',
+      note: 'Locate the pivot first, then search the correct sorted half; two simple searches, fewer tangled branches.',
+    },
+    {
+      label: 'One binary search with a sorted-half test',
+      complexity: 'O(log n) time · O(1) space',
+      note: 'At every mid decide which half is sorted and whether target is inside it; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'What if duplicates are allowed?',
+      a: 'When nums[l] == nums[mid] == nums[r] the sorted-half test tells you nothing, so shrink both ends by one and continue. Plain binary search is impossible; the worst case degrades to O(n) on inputs like [1,1,1,2,1].',
+    },
+    {
+      q: 'How do you compute mid without overflow?',
+      a: 'In Python nothing can overflow, but in Java or C++ write mid = l + (r - l) // 2. It is the same middle index without ever forming l + r, which can exceed a 32-bit int.',
+    },
+    {
+      q: 'Why is target guaranteed to be found if it is present?',
+      a: 'The invariant: a half is only discarded when it is sorted and provably cannot contain target. So if target started inside [l, r] it stays inside, the range strictly shrinks, and the loop can only end by landing on target or emptying the range.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 8. House Robber — LC 198, Medium, Dynamic Programming               */
+/* ================================================================== */
+
+const houseRobber = {
+  id: 'house-robber',
+  lc: 198,
+  title: 'House Robber',
+  shortTitle: 'House Robber',
+  difficulty: 'Medium',
+  topics: ['Dynamic Programming'],
+  structures: ['Array'],
+  tags: ['array', 'dynamic programming'],
+  statement:
+    'Each house on a street holds some money, and robbing two neighbouring houses sets off the alarm. Return the largest amount you can collect without ever taking two adjacent houses.',
+  sample: {
+    input: { nums: [2, 7, 9, 3, 1] },
+    answer: 12,
+    inputText: 'nums = [2,7,9,3,1]',
+    answerText: '12  (2 + 9 + 1)',
+  },
+  expected: 12,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def rob(nums):',
+    '    prev2, prev1 = 0, 0',
+    '    for i, x in enumerate(nums):',
+    '        take = prev2 + x',
+    '        skip = prev1',
+    '        prev2, prev1 = prev1, max(take, skip)',
+    '    return prev1',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const n = nums.length;
+    const frames = [];
+    let prev2 = 0;
+    let prev1 = 0;
+    let set2 = []; // houses contributing to prev2
+    let set1 = []; // houses contributing to prev1
+    let i = null;
+    let dTake = '—';
+    let dSkip = '—';
+
+    const push = (line, note, o = {}) => {
+      const st = Array(n).fill('idle');
+      for (const k of set1) st[k] = 'good';
+      if ((line === 4 || line === 5) && i !== null) st[i] = 'active';
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, st),
+          annot(o.annotText ?? '', o.ax ?? 0, n, o.tone ?? 'accent'),
+          varsView({
+            i: i === null ? '—' : i,
+            x: i === null ? '—' : nums[i],
+            prev2,
+            prev1,
+            take: dTake,
+            skip: dSkip,
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'prev2 = 0 and prev1 = 0: with no houses considered yet, the best loot is 0 for both "two back" and "one back".');
+
+    for (let k = 0; k < n; k++) {
+      i = k;
+      const x = nums[k];
+      dTake = '—';
+      dSkip = '—';
+
+      const take = prev2 + x;
+      dTake = take;
+      push(4, `House ${k} holds ${x}. Robbing it adds x to the best loot that stops two houses back: take = prev2 + x = ${prev2} + ${x} = ${take}.`, {
+        annotText: `rob: prev2 + x = ${prev2} + ${x} = ${take}`,
+        ax: k,
+        tone: 'accent',
+      });
+
+      const skip = prev1;
+      dSkip = skip;
+      push(5, `Skipping house ${k} leaves skip = prev1 = ${skip}, the best loot from the first ${k} house${k === 1 ? '' : 's'}.`, {
+        annotText: `skip: prev1 = ${skip}`,
+        ax: k,
+        tone: 'gold',
+      });
+
+      const takeWins = take > skip;
+      const oldPrev1 = prev1;
+      const newPrev1 = takeWins ? take : skip;
+      const newSet1 = takeWins ? [...set2, k] : set1;
+      prev2 = prev1;
+      set2 = set1;
+      prev1 = newPrev1;
+      set1 = newSet1;
+
+      push(
+        6,
+        takeWins
+          ? `take = ${take} beats skip = ${skip}, so prev1 becomes ${newPrev1} (rob house ${k} on top of the best from two houses back) and prev2 takes the old prev1, ${oldPrev1}.`
+          : `skip = ${skip} is at least take = ${take}, so prev1 stays ${newPrev1} (house ${k} is left alone) and prev2 takes the old prev1, ${oldPrev1}.`,
+        {
+          annotText: takeWins
+            ? `rob: ${take} > ${skip} → prev1 = ${take}`
+            : `skip: ${skip} ≥ ${take} → prev1 = ${skip}`,
+          ax: k,
+          tone: takeWins ? 'teal' : 'gold',
+        }
+      );
+    }
+
+    const picked = set1.map((k) => nums[k]);
+    if (set1.length === 0) {
+      // All houses hold 0 (or less): skipping always tied, so nothing was ever taken.
+      push(7, `Return prev1 = ${prev1}: no house adds anything to the loot, so nothing is robbed and the answer is ${prev1}.`, {
+        annotText: `answer: rob nothing → ${prev1}`,
+        ax: 0,
+        tone: 'teal',
+        v: { answer: String(prev1) },
+        finalAnswer: prev1,
+      });
+    } else {
+      push(7, `Return prev1 = ${prev1}: robbing houses ${set1.join(', ')} collects ${picked.join(' + ')} = ${prev1}.`, {
+        annotText: `answer: ${picked.join(' + ')} = ${prev1}`,
+        ax: set1[Math.floor((set1.length - 1) / 2)],
+        tone: 'teal',
+        v: { answer: String(prev1) },
+        finalAnswer: prev1,
+      });
+    }
+    return frames;
+  },
+  insight:
+    'Let best(i) be the most money obtainable from houses 0..i. House i has only two endings: skip it, leaving best(i - 1), or rob it, which forbids house i - 1 and leaves best(i - 2) + nums[i]. Since best(i) reads only the two previous values, the whole table collapses into two variables - that collapse is the dynamic-programming insight, not the loop.',
+  ladder: [
+    {
+      label: 'Recursive rob-or-skip',
+      complexity: 'O(2ⁿ) time · O(n) stack',
+      note: 'Every house branches two ways; fine for n up to about 25 to show the recurrence, hopeless beyond.',
+    },
+    {
+      label: 'Array or memoised DP',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Cache best(i) for every i; clear to explain and easy to debug, and the version to keep if you must reconstruct the choices.',
+    },
+    {
+      label: 'Two rolling variables',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Only best(i - 1) and best(i - 2) are ever read, so two variables replace the table; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'How would you recover which houses were robbed?',
+      a: 'Keep the whole DP array and walk back from the last index: if best(i) equals best(i - 1) you skipped house i, otherwise you robbed it and jump to i - 2. Reversing the collected indices gives the answer.',
+    },
+    {
+      q: 'What if the houses are arranged in a circle?',
+      a: 'The first and last houses cannot both be robbed, so the answer is max(rob(nums[0..n-2]), rob(nums[1..n-1])). The same linear function solves both halves.',
+    },
+    {
+      q: 'Is the greedy "rob every other house" good enough?',
+      a: 'No. On [2,7,9,3,1], robbing the odd positions takes 7 + 3 = 10, while 2 + 9 + 1 = 12 is best. A tempting house can block two better ones, which is exactly why the DP compares take and skip at every index.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 9. Product of Array Except Self — LC 238, Medium, Prefix & Suffix   */
+/* ================================================================== */
+
+const productExceptSelf = {
+  id: 'product-except-self',
+  lc: 238,
+  title: 'Product of Array Except Self',
+  shortTitle: 'Product Except Self',
+  difficulty: 'Medium',
+  topics: ['Prefix & Suffix'],
+  structures: ['Array'],
+  tags: ['array', 'prefix products'],
+  statement:
+    'Given an array of integers, build a new array where each position holds the product of every original element except itself. Solve it without division and in O(n) time.',
+  sample: {
+    input: { nums: [1, 2, 3, 4] },
+    answer: [24, 12, 8, 6],
+    inputText: 'nums = [1,2,3,4]',
+    answerText: '[24, 12, 8, 6]',
+  },
+  expected: [24, 12, 8, 6],
+  complexity: { time: 'O(n)', space: 'O(1) extra' },
+  code: [
+    'def product_except_self(nums):',
+    '    n = len(nums)',
+    '    out = [1] * n',
+    '    prefix = 1',
+    '    for i in range(n):',
+    '        out[i] = prefix',
+    '        prefix *= nums[i]',
+    '    suffix = 1',
+    '    for i in range(n - 1, -1, -1):',
+    '        out[i] *= suffix',
+    '        suffix *= nums[i]',
+    '    return out',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const n = nums.length;
+    const frames = [];
+    const out = Array(n).fill(1);
+    let prefix = 1;
+    let suffix = 1;
+    let prefixShown = '—';
+    let suffixShown = '—';
+    let i = null;
+    let cellOut = '—';
+    let phase = 'init'; // 'init' | 'left' | 'mid' | 'right' | 'done'
+
+    const push = (line, note, o = {}) => {
+      const numsSt = Array(n).fill('idle');
+      const outSt = Array(n).fill('idle');
+      if (phase === 'left' && i !== null) {
+        fill(numsSt, 0, i - 1, 'good');
+        numsSt[i] = 'active';
+        fill(outSt, 0, i - 1, 'window');
+        outSt[i] = o.afterStep ? 'window' : 'active';
+      } else if (phase === 'mid') {
+        fill(numsSt, 0, n - 1, 'good');
+        fill(outSt, 0, n - 1, 'window');
+      } else if (phase === 'right' && i !== null) {
+        if (o.numsActive) {
+          fill(numsSt, 0, i - 1, 'good');
+          fill(numsSt, i + 1, n - 1, 'good');
+          numsSt[i] = 'active';
+        } else {
+          fill(numsSt, 0, n - 1, 'good');
+        }
+        fill(outSt, 0, i - 1, 'window');
+        fill(outSt, i, n - 1, 'good');
+      } else if (phase === 'done') {
+        fill(numsSt, 0, n - 1, 'good');
+        fill(outSt, 0, n - 1, 'good');
+      }
+      for (const key of Object.keys(o.nums ?? {})) numsSt[Number(key)] = o.nums[key];
+      for (const key of Object.keys(o.out ?? {})) outSt[Number(key)] = o.out[key];
+
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, numsSt),
+          arr('out', out, outSt),
+          ptrs(n, i === null ? [] : [{ name: 'i', index: i, tone: 'accent' }]),
+          annot(o.annotText ?? '', o.ax ?? 0, n, o.tone ?? 'accent'),
+          varsView({
+            i: i === null ? '—' : i,
+            prefix: prefixShown,
+            suffix: suffixShown,
+            'out[i]': cellOut,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `n = len(nums) = ${n}: the left pass and the right pass will each visit all ${n} indices once.`);
+    push(3, `out starts as [${out.join(', ')}]: one placeholder slot per index.`);
+    prefixShown = 1;
+    push(4, 'prefix = 1: the running product of everything to the left of the current index starts as the empty product.');
+
+    // Left pass: out[i] = product of nums[0..i-1]
+    phase = 'left';
+    for (let k = 0; k < n; k++) {
+      i = k;
+      const x = nums[k];
+      out[k] = prefix;
+      cellOut = out[k];
+      push(
+        6,
+        `i = ${k}: write out[${k}] = prefix = ${prefix} - the product of the ${k} element${k === 1 ? '' : 's'} to the left of index ${k}.`,
+        { annotText: `out[${k}] = prefix = ${prefix}`, ax: k, tone: 'gold' }
+      );
+      const prevPrefix = prefix;
+      prefix *= x;
+      prefixShown = prefix;
+      push(7, `prefix = prefix × nums[${k}] = ${prevPrefix} × ${x} = ${prefix}.`, {
+        annotText: `prefix = ${prevPrefix} × ${x} = ${prefix}`,
+        ax: k,
+        tone: 'gold',
+        afterStep: true,
+      });
+      prefixShown = prefix;
+    }
+
+    phase = 'mid';
+    i = null;
+    cellOut = '—';
+    suffixShown = 1;
+    push(
+      8,
+      `The left pass is done: out = [${out.join(', ')}] holds prefix products and prefix = ${prefix} is the product of the whole array. Now suffix = 1 starts the right pass.`,
+      { ax: 0, tone: 'neutral' }
+    );
+
+    // Right pass: out[i] *= product of nums[i+1..n-1]
+    phase = 'right';
+    for (let k = n - 1; k >= 0; k--) {
+      i = k;
+      const x = nums[k];
+      const prevOut = out[k];
+      out[k] = out[k] * suffix;
+      cellOut = out[k];
+      push(
+        10,
+        `i = ${k}: out[${k}] = ${prevOut} × suffix ${suffix} = ${out[k]} - the prefix product times everything to the right of index ${k}.`,
+        { annotText: `out[${k}] = ${prevOut} × ${suffix} = ${out[k]}`, ax: k, tone: 'teal', numsActive: true }
+      );
+      const prevSuffix = suffix;
+      suffix *= x;
+      suffixShown = suffix;
+      push(11, `suffix = suffix × nums[${k}] = ${prevSuffix} × ${x} = ${suffix}.`, {
+        annotText: `suffix = ${prevSuffix} × ${x} = ${suffix}`,
+        ax: k,
+        tone: 'gold',
+        numsActive: false,
+      });
+    }
+
+    phase = 'done';
+    i = null;
+    cellOut = '—';
+    push(12, `Return out = [${out.join(', ')}]: each slot is the product of every element other than itself.`, {
+      annotText: `out = [${out.join(', ')}]`,
+      ax: 1,
+      tone: 'teal',
+      v: { prefix: '—', suffix: '—', answer: `[${out.join(', ')}]` },
+      finalAnswer: out.slice(),
+    });
+    return frames;
+  },
+  insight:
+    'The answer for index i is (product of everything left of i) × (product of everything right of i). A left-to-right sweep writes the left product straight into out[i]; a right-to-left sweep multiplies in the right product, keeping the running suffix in one variable. No division is ever needed, so zeros need no special case - and reusing out as the prefix table is what keeps the extra space at O(1).',
+  ladder: [
+    {
+      label: 'Multiply everything, then divide by nums[i]',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Shortest to write, but the problem forbids division and it breaks the moment a zero appears.',
+    },
+    {
+      label: 'Prefix array plus suffix array',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Build two helper arrays and multiply them per index; easy to follow, costs 2n extra slots.',
+    },
+    {
+      label: 'Two passes into the output array',
+      complexity: 'O(n) time · O(1) extra space',
+      note: 'Store prefix products in out, then fold the suffix in from the right; only the output array is allocated. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'If division were allowed, how would zeros break it?',
+      a: 'Count the zeros. None: divide the total product by nums[i]. One: every answer is 0 except at the zero\'s own index, which gets the product of the rest. Two or more: every answer is 0. The prefix-and-suffix code needs none of these cases.',
+    },
+    {
+      q: 'Why start prefix and suffix at 1 instead of 0?',
+      a: '1 is the identity for multiplication: multiplying by it changes nothing. That single choice makes the edge indices come out right - index 0 has an empty left product, and index n - 1 an empty right product - without any extra branches.',
+    },
+    {
+      q: 'Inside the right pass, does it matter whether out[i] *= suffix runs before suffix *= nums[i]?',
+      a: 'Yes. suffix must hold the product of elements strictly to the right of i when it multiplies out[i]. Updating suffix afterwards keeps nums[i] out of its own answer; swapping the two lines would include it.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 10. Merge Intervals — LC 56, Medium, Sort & Sweep                    */
+/* ================================================================== */
+
+const mergeIntervals = {
+  id: 'merge-intervals',
+  lc: 56,
+  title: 'Merge Intervals',
+  shortTitle: 'Merge Intervals',
+  difficulty: 'Medium',
+  topics: ['Sort & Sweep'],
+  structures: ['Array'],
+  tags: ['array', 'sorting', 'intervals'],
+  statement:
+    'Given a list of [start, end] intervals, combine every pair that overlaps (or touches) and return the disjoint intervals that remain, in sorted order.',
+  sample: {
+    input: { intervals: [[1, 3], [2, 6], [8, 10], [15, 18]] },
+    answer: [[1, 6], [8, 10], [15, 18]],
+    inputText: 'intervals = [[1,3],[2,6],[8,10],[15,18]]',
+    answerText: '[[1, 6], [8, 10], [15, 18]]',
+  },
+  expected: [[1, 6], [8, 10], [15, 18]],
+  complexity: { time: 'O(n log n)', space: 'O(n)' },
+  code: [
+    'def merge(intervals):',
+    '    intervals.sort(key=lambda x: x[0])',
+    '    out = []',
+    '    for start, end in intervals:',
+    '        if out and start <= out[-1][1]:',
+    '            out[-1][1] = max(out[-1][1], end)',
+    '        else:',
+    '            out.append([start, end])',
+    '    return out',
+  ],
+  buildTrace(sample) {
+    const sorted = sample.input.intervals
+      .map((pair) => [pair[0], pair[1]])
+      .sort((a, b) => a[0] - b[0]);
+    const min = Math.min(...sorted.map((p) => p[0]));
+    const max = Math.max(...sorted.map((p) => p[1]));
+    const frames = [];
+    const out = [];
+    let startShown = '—';
+    let endShown = '—';
+    let lastEndShown = '—';
+
+    const fmtOut = (list) => `[${list.map(iv).join(', ')}]`;
+    const outRows = (list, stateForLast = 'merged') =>
+      list.map((p, idx) => ({
+        start: p[0],
+        end: p[1],
+        state: idx === list.length - 1 ? stateForLast : 'merged',
+      }));
+    const incomingRow = (s, e) => ({ start: s, end: e, state: 'incoming' });
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          barsView(min, max, o.rows ?? [], o.caption ?? '', sorted.length),
+          varsView({
+            start: startShown,
+            end: endShown,
+            last_end: lastEndShown,
+            out: fmtOut(out),
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    const alreadySorted = sample.input.intervals.every((pair, idx, all) => idx === 0 || all[idx - 1][0] <= pair[0]);
+    push(
+      2,
+      `Sort the intervals by start: ${sorted.map(iv).join(', ')}. ` +
+        (alreadySorted
+          ? 'They are already in order here, but the sweep depends on it.'
+          : 'The input was not in order, so this sort is what makes the one-pass sweep safe.'),
+      {
+        rows: sorted.map((p) => ({ start: p[0], end: p[1], state: 'idle' })),
+        caption: 'sorted by start',
+      }
+    );
+    push(3, 'out = []: no interval has been merged yet.', { rows: [], caption: 'out is empty' });
+
+    for (const [start, end] of sorted) {
+      startShown = start;
+      endShown = end;
+      const hasLast = out.length > 0;
+      const last = hasLast ? out[out.length - 1] : null;
+      const lastEnd = hasLast ? last[1] : null;
+      lastEndShown = hasLast ? lastEnd : '—';
+      const overlaps = hasLast && start <= lastEnd;
+
+      if (!hasLast) {
+        push(5, `Next interval ${iv([start, end])}: out is empty, so there is nothing to compare against and the condition is false.`, {
+          rows: [incomingRow(start, end)],
+          caption: 'out is empty → no overlap check',
+        });
+      } else {
+        push(
+          5,
+          overlaps
+            ? `Next interval ${iv([start, end])}: start = ${start} <= last_end = ${lastEnd}, so it overlaps the last merged interval ${iv(last)}.`
+            : `Next interval ${iv([start, end])}: start = ${start} > last_end = ${lastEnd}, so it begins after the last merged interval ends - no overlap.`,
+          {
+            rows: [...outRows(out, 'window'), incomingRow(start, end)],
+            caption: overlaps ? `${start} ≤ ${lastEnd} → overlap` : `${start} > ${lastEnd} → gap`,
+          }
+        );
+      }
+
+      if (overlaps) {
+        const oldEnd = last[1];
+        last[1] = Math.max(last[1], end);
+        lastEndShown = last[1];
+        push(
+          6,
+          `Extend the last merged interval: last_end = max(${oldEnd}, ${end}) = ${last[1]}, so ${iv([last[0], oldEnd])} becomes ${iv(last)}. out = ${fmtOut(out)}.`,
+          {
+            rows: outRows(out, 'merged'),
+            caption: `max(${oldEnd}, ${end}) = ${last[1]} → ${iv(last)}`,
+          }
+        );
+      } else {
+        out.push([start, end]);
+        lastEndShown = out[out.length - 1][1];
+        push(8, `Append ${iv([start, end])} as a new merged interval. out = ${fmtOut(out)}.`, {
+          rows: outRows(out, 'merged'),
+          caption: `append ${iv([start, end])}`,
+        });
+      }
+    }
+
+    const mergedWord = out.length === 1 ? 'interval' : 'intervals';
+    push(9, `Return out = ${fmtOut(out)}: ${out.length} merged ${mergedWord}.`, {
+      rows: outRows(out, 'merged'),
+      caption: `${out.length} merged ${mergedWord}`,
+      v: { start: '—', end: '—', last_end: '—', answer: fmtOut(out) },
+      finalAnswer: out.map((p) => [p[0], p[1]]),
+    });
+    return frames;
+  },
+  insight:
+    'Once the intervals are sorted by start, any interval that overlaps a merged block must overlap its last piece: if its start is at or before that piece\'s end it extends the block, and if not, everything still to come starts even later, so the block can never grow again. That one comparison is why the sweep needs no lookahead.',
+  ladder: [
+    {
+      label: 'Compare every pair and merge repeatedly',
+      complexity: 'O(n²) time · O(n) space',
+      note: 'Fine for a few dozen intervals, and a reasonable first sentence before you say "sort first".',
+    },
+    {
+      label: 'Sort, then sweep against the last merged interval',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'One pass after sorting; only the most recent merged interval is ever compared. Traced above.',
+    },
+    {
+      label: 'Sweep start and end events with a counter',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Same bound, different lens: sort starts and ends and track how many intervals are open - the tool you want for "maximum overlap" too.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'What if two intervals only touch, like [1,3] and [3,5]?',
+      a: 'With start <= last_end they merge into [1,5], which is what the traced code does. Change it to a strict < if touching should stay separate, for example for bookings that must not share an endpoint.',
+    },
+    {
+      q: 'How would you answer "how many rooms do I need" for the same intervals?',
+      a: 'Sweep the starts and ends as two sorted lists: each start takes a room, each end frees one, and the largest number held at once is the answer. Same O(n log n) time, no merging needed.',
+    },
+    {
+      q: 'Can you merge intervals as they arrive online?',
+      a: 'Keep the merged list sorted by start. For a new interval, binary-search the first merged interval whose end reaches its start, absorb every neighbour it overlaps or touches, and splice the result in - O(log n) to locate, O(n) for the splice.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 11. Valid Anagram — LC 242, Easy, Hash Map                          */
+/* ================================================================== */
+
+const validAnagram = {
+  id: 'valid-anagram',
+  lc: 242,
+  title: 'Valid Anagram',
+  shortTitle: 'Valid Anagram',
+  difficulty: 'Easy',
+  topics: ['Hash Map'],
+  structures: ['String', 'Hash Table'],
+  tags: ['string', 'hash map', 'counting'],
+  statement:
+    'Given two strings, decide whether one is an anagram of the other: every character in the first appears in the second exactly as many times, in any order.',
+  sample: {
+    input: { s: 'anagram', t: 'nagaram' },
+    answer: true,
+    inputText: 's = "anagram", t = "nagaram"',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def is_anagram(s, t):',
+    '    if len(s) != len(t):',
+    '        return False',
+    '    count = {}',
+    '    for ch in s:',
+    '        count[ch] = count.get(ch, 0) + 1',
+    '    for ch in t:',
+    '        count[ch] = count.get(ch, 0) - 1',
+    '        if count[ch] < 0:',
+    '            return False',
+    '    return True',
+  ],
+  buildTrace(sample) {
+    const sChars = Array.from(sample.input.s);
+    const tChars = Array.from(sample.input.t);
+    const n = sChars.length;
+    const m = tChars.length;
+    const len = Math.max(n, m, 1); // both lanes share one width; shorter strings are padded
+    const frames = [];
+    const count = {};
+    const sStates = Array.from({ length: len }, (_, i) => (i < n ? 'idle' : 'dim'));
+    const tStates = Array.from({ length: len }, (_, i) => (i < m ? 'idle' : 'dim'));
+    const sCells = Array.from({ length: len }, (_, i) => (i < n ? sChars[i] : '·'));
+    const tCells = Array.from({ length: len }, (_, i) => (i < m ? tChars[i] : '·'));
+    const fmtS = JSON.stringify(sample.input.s);
+    const fmtT = JSON.stringify(sample.input.t);
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('s', sCells, sStates),
+          arr('t', tCells, tStates),
+          ptrs(len, o.i == null ? [] : [{ name: 'i', index: o.i, tone: 'accent' }]),
+          mapView(
+            'count',
+            Object.entries(count).map(([k, v]) => ({ k, v, state: (o.mapStates ?? {})[k] ?? 'idle' }))
+          ),
+          varsView({
+            pass: o.pass ?? '—',
+            i: o.i == null ? '—' : o.i,
+            ch: o.ch ?? '—',
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    if (n !== m) {
+      push(2, `len(s) = ${n} and len(t) = ${m} differ, so the two strings cannot use the same characters the same number of times.`);
+      push(3, `Return False at once: ${fmtS} and ${fmtT} cannot be anagrams because their lengths differ.`, {
+        v: { answer: 'false' },
+        finalAnswer: false,
+      });
+      return frames;
+    }
+
+    push(2, `len(s) = ${n} equals len(t) = ${m}, so the length check passes and counting can start.`);
+    push(4, 'count = {}: no character has been counted yet; the map will hold s minus t for each letter.');
+
+    for (let i = 0; i < n; i++) {
+      const ch = sChars[i];
+      sStates[i] = 'active';
+      push(5, `Read s[${i}] = '${ch}' and add one to its running total.`, { pass: 1, i, ch });
+      const before = count[ch] ?? 0;
+      count[ch] = before + 1;
+      sStates[i] = 'good';
+      push(6, `count['${ch}'] = ${before} + 1 = ${count[ch]}: '${ch}' has now appeared ${count[ch]} time${count[ch] === 1 ? '' : 's'} in s.`, {
+        pass: 1,
+        i,
+        ch,
+        mapStates: { [ch]: 'active' },
+      });
+    }
+
+    for (let i = 0; i < m; i++) {
+      const ch = tChars[i];
+      tStates[i] = 'active';
+      push(7, `Read t[${i}] = '${ch}' and spend one from its running total.`, { pass: 2, i, ch });
+      const before = count[ch] ?? 0;
+      count[ch] = before - 1;
+      if (count[ch] < 0) {
+        push(8, `count['${ch}'] = ${before} - 1 = ${count[ch]} - t uses '${ch}' more often than s does.`, {
+          pass: 2,
+          i,
+          ch,
+          mapStates: { [ch]: 'bad' },
+        });
+        tStates[i] = 'bad';
+        push(9, `count['${ch}'] = ${count[ch]} is below 0, so the balance is broken and no later character can repair it.`, {
+          pass: 2,
+          i,
+          ch,
+          mapStates: { [ch]: 'bad' },
+        });
+        push(10, `Return False: ${fmtT} has an extra '${ch}' that ${fmtS} cannot match.`, {
+          pass: 2,
+          i,
+          ch,
+          mapStates: { [ch]: 'bad' },
+          v: { answer: 'false' },
+          finalAnswer: false,
+        });
+        return frames;
+      }
+      tStates[i] = 'good';
+      push(8, `count['${ch}'] = ${before} - 1 = ${count[ch]}, which is not negative, so the balance for '${ch}' is ${count[ch]}.`, {
+        pass: 2,
+        i,
+        ch,
+        mapStates: { [ch]: count[ch] === 0 ? 'good' : 'active' },
+      });
+    }
+
+    push(11, `Both passes are done, every count is 0 and none went negative: return True - ${fmtS} and ${fmtT} are anagrams.`, {
+      mapStates: Object.fromEntries(Object.keys(count).map((k) => [k, 'good'])),
+      v: { answer: 'true' },
+      finalAnswer: true,
+    });
+    return frames;
+  },
+  insight:
+    'Equal length plus a balance map is the whole test. Pass one stores how many times each character occurs in s; pass two subtracts each character of t. A count below zero means t used a character more often than s ever supplied it, which no later character can fix. When the second pass finishes without that happening, equal lengths force every remaining count to be zero, so the two strings are anagrams.',
+  ladder: [
+    {
+      label: 'Sort both strings and compare',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Two sorted copies line up character by character when the strings are anagrams; short and obviously correct, but sorting dominates.',
+    },
+    {
+      label: 'Count both strings in two maps',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Tally s and t separately, then compare the two maps; linear, but walks the strings twice and keeps two tables.',
+    },
+    {
+      label: 'One balance map, add from s and subtract from t',
+      complexity: 'O(n) time · O(1) space',
+      note: 'One map, one pass per string; a negative count fails early. With a fixed alphabet the map has at most 26 keys. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why compare the lengths before doing any counting?',
+      a: 'Anagrams have the same multiset of characters, so they must have the same length. Checking that first rejects impossible pairs in O(1) and guarantees every positive count is cancelled by the end of the second pass.',
+    },
+    {
+      q: 'Could an array of 26 counters replace the map?',
+      a: 'Yes for lowercase English letters: index 26 buckets by ord(ch) - ord("a"), increment for s and decrement for t, and check the bucket never goes negative. It is faster in practice but assumes a fixed alphabet; the map works for any characters.',
+    },
+    {
+      q: 'What changes if the strings contain Unicode?',
+      a: 'The map still handles arbitrary characters, but its space is O(k) for k distinct characters rather than O(1). The sorting approach also still works because it never assumes an alphabet; only the fixed-size counter array stops being valid.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 12. Reverse Linked List — LC 206, Easy, Two Pointers                */
+/* ================================================================== */
+
+const reverseLinkedList = {
+  id: 'reverse-linked-list',
+  lc: 206,
+  title: 'Reverse Linked List',
+  shortTitle: 'Reverse Linked List',
+  difficulty: 'Easy',
+  topics: ['Two Pointers'],
+  structures: ['Linked List'],
+  tags: ['linked list', 'two pointers', 'in place'],
+  statement:
+    'Given the head of a singly linked list, reverse the direction of every next pointer and return the new head, using O(1) extra space.',
+  sample: {
+    input: { values: [1, 2, 3, 4, 5] },
+    answer: [5, 4, 3, 2, 1],
+    inputText: 'head = 1 → 2 → 3 → 4 → 5',
+    answerText: '[5, 4, 3, 2, 1]',
+  },
+  expected: [5, 4, 3, 2, 1],
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def reverse_list(head):',
+    '    prev = None',
+    '    curr = head',
+    '    while curr:',
+    '        nxt = curr.next',
+    '        curr.next = prev',
+    '        prev = curr',
+    '        curr = nxt',
+    '    return prev',
+  ],
+  buildTrace(sample) {
+    const values = sample.input.values;
+    const n = values.length;
+    const frames = [];
+    const next = values.map((_, i) => (i < n - 1 ? i + 1 : null));
+    let prev = null;
+    let curr = 0;
+    let nxtVar = null;
+    const reversed = new Set(); // nodes already moved into the reversed prefix
+
+    const chainFrom = (start) => {
+      if (start === null) return 'None';
+      const out = [];
+      const seen = new Set();
+      let k = start;
+      while (k !== null && k !== undefined && !seen.has(k)) {
+        seen.add(k);
+        out.push(values[k]);
+        k = next[k];
+      }
+      if (k === null || k === undefined) return out.join(' → ') + ' → None';
+      return out.join(' → ') + ' → …';
+    };
+
+    const push = (line, note, o = {}) => {
+      const pointers = [];
+      if (o.prev !== undefined && o.prev !== null) pointers.push({ name: 'prev', node: o.prev, tone: 'teal' });
+      if (o.curr !== undefined && o.curr !== null) pointers.push({ name: 'curr', node: o.curr, tone: 'accent' });
+      if (o.nxt !== undefined && o.nxt !== null) pointers.push({ name: 'nxt', node: o.nxt, tone: 'gold' });
+      const frame = {
+        line,
+        note,
+        views: [
+          llView(
+            values.map((v, k) => ({
+              v,
+              state: k === o.curr ? 'active' : reversed.has(k) ? 'good' : k === o.nxt ? 'active' : 'idle',
+            })),
+            pointers,
+            null,
+            next.slice()
+          ),
+          varsView({
+            prev: o.prev === undefined || o.prev === null ? 'None' : values[o.prev],
+            curr: o.curr === undefined || o.curr === null ? 'None' : values[o.curr],
+            nxt: o.nxt === undefined || o.nxt === null ? 'None' : values[o.nxt],
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'prev starts as None: the part of the list that has been reversed is empty, and it will grow from the old head.', {
+      prev: null,
+      curr: null,
+      nxt: null,
+    });
+    push(3, `curr = head, the node holding ${values[0]}. prev is still None, so the first link will be cut to point nowhere.`, {
+      prev: null,
+      curr,
+      nxt: null,
+    });
+
+    while (curr !== null) {
+      nxtVar = next[curr];
+      const currLabel = values[curr];
+      const nextLabel = nxtVar === null ? 'None' : `node ${values[nxtVar]}`;
+      push(5, `nxt = curr.next: node ${currLabel} points to ${nextLabel}, so remember that node before rewiring.`, {
+        prev,
+        curr,
+        nxt: nxtVar,
+      });
+
+      const oldNext = next[curr];
+      const oldText = oldNext === null ? 'None' : `node ${values[oldNext]}`;
+      const newText = prev === null ? 'None' : `node ${values[prev]}`;
+      next[curr] = prev;
+      push(
+        6,
+        oldText === newText
+          ? `curr.next = prev leaves node ${currLabel} pointing to ${oldText}; that is already the reversed end of the list.`
+          : `curr.next = prev rewires node ${currLabel}: it now points to ${newText} instead of ${oldText}.`,
+        { prev, curr, nxt: nxtVar }
+      );
+
+      prev = curr;
+      reversed.add(prev);
+      push(7, `prev = curr moves prev to node ${values[prev]}; the reversed prefix now reads ${chainFrom(prev)}.`, {
+        prev,
+        curr,
+        nxt: nxtVar,
+      });
+
+      curr = nxtVar;
+      push(
+        8,
+        curr === null
+          ? `curr = nxt = None: the old list had no node after ${values[prev]}, so the walk is finished.`
+          : `curr = nxt moves curr to node ${values[curr]}; the next loop pass will rewire its link.`,
+        { prev, curr, nxt: nxtVar }
+      );
+    }
+
+    push(4, `while curr: curr is None now, so the loop stops. prev sits on node ${values[prev]}, the new head of the reversed list.`, {
+      prev,
+      curr: null,
+      nxt: null,
+    });
+
+    const answer = [];
+    for (let k = prev; k !== null; k = next[k]) answer.push(values[k]);
+    push(9, `return prev: following next from node ${values[prev]} reads ${answer.join(' → ')}, and only three pointers were used.`, {
+      prev,
+      curr: null,
+      nxt: null,
+      v: { answer: `[${answer.join(', ')}]` },
+      finalAnswer: answer,
+    });
+    return frames;
+  },
+  insight:
+    'Each step only needs to know three nodes: prev (the already-reversed part), curr (the node being flipped) and nxt (saved before curr.next is overwritten). Reversing curr.next cannot lose the rest of the list because nxt already holds the way forward. After the walk, prev is the old tail and therefore the new head; no node is visited twice, so the work is O(n) time and O(1) extra space.',
+  ladder: [
+    {
+      label: 'Copy the values into an array, then rebuild',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Simple to reason about, but allocates a new structure and fails the spirit of an in-place list question.',
+    },
+    {
+      label: 'Reverse by recursion',
+      complexity: 'O(n) time · O(n) stack space',
+      note: 'Elegant: recurse to the tail, then point each node back. Each call occupies a stack frame, so n nodes cost O(n) memory.',
+    },
+    {
+      label: 'Iterative prev / curr / nxt rewiring',
+      complexity: 'O(n) time · O(1) space',
+      note: 'One pass, three pointers, no new nodes; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why save nxt before changing curr.next?',
+      a: 'curr.next is the only way to reach the rest of the list. Overwriting it first would strand every later node, so nxt = curr.next must run before curr.next = prev.',
+    },
+    {
+      q: 'How would you reverse only the nodes between positions m and n?',
+      a: 'Walk to the node before m and keep a pointer to it, reverse the sublist of length n - m + 1 with the same three-pointer loop, then reconnect the front and back boundaries. One pass, O(1) space.',
+    },
+    {
+      q: 'How do you reverse a list in groups of k?',
+      a: 'Reverse each block of up to k nodes with this same loop, count the block length while doing it, then link the previous block\'s tail to the new block head and continue. Every node is touched a constant number of times, so it stays O(n).',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 13. Daily Temperatures — LC 739, Medium, Monotonic Stack            */
+/* ================================================================== */
+
+const dailyTemperatures = {
+  id: 'daily-temperatures',
+  lc: 739,
+  title: 'Daily Temperatures',
+  shortTitle: 'Daily Temperatures',
+  difficulty: 'Medium',
+  topics: ['Monotonic Stack'],
+  structures: ['Array', 'Stack'],
+  tags: ['array', 'stack', 'monotonic stack'],
+  statement:
+    'For each day in a list of temperatures, count how many days you must wait until a strictly warmer day arrives. If no warmer day comes, the answer for that day is 0.',
+  sample: {
+    input: { temps: [73, 74, 75, 71, 69, 72, 76, 73] },
+    answer: [1, 1, 4, 2, 1, 1, 0, 0],
+    inputText: 'temps = [73,74,75,71,69,72,76,73]',
+    answerText: '[1, 1, 4, 2, 1, 1, 0, 0]',
+  },
+  expected: [1, 1, 4, 2, 1, 1, 0, 0],
+  complexity: { time: 'O(n)', space: 'O(n)' },
+  code: [
+    'def daily_temperatures(temps):',
+    '    res = [0] * len(temps)',
+    '    stack = []',
+    '    for i, t in enumerate(temps):',
+    '        while stack and temps[stack[-1]] < t:',
+    '            j = stack.pop()',
+    '            res[j] = i - j',
+    '        stack.append(i)',
+    '    return res',
+  ],
+  buildTrace(sample) {
+    const temps = sample.input.temps;
+    const n = temps.length;
+    const frames = [];
+    const res = Array(n).fill(0);
+    const stack = []; // indices, temperatures strictly decreasing bottom → top
+    const resolved = new Set();
+    const resStates = Array(n).fill('idle');
+
+    // Reserve just enough stack height for the deepest this input ever gets.
+    let maxDepth = 1;
+    const probe = [];
+    for (let i = 0; i < n; i++) {
+      while (probe.length && temps[probe[probe.length - 1]] < temps[i]) probe.pop();
+      probe.push(i);
+      maxDepth = Math.max(maxDepth, probe.length);
+    }
+
+    const push = (line, note, o = {}) => {
+      const topIdx = stack.length ? stack[stack.length - 1] : null;
+      const shownTop = o.top !== undefined ? o.top : topIdx;
+      const ptrItems = [];
+      if (o.i !== undefined && o.i !== null) ptrItems.push({ name: 'i', index: o.i, tone: 'accent' });
+      if (shownTop !== null) ptrItems.push({ name: 'top', index: shownTop, tone: 'gold' });
+      const tempStates = Array.from({ length: n }, (_, k) => {
+        if (k === o.i) return 'active';
+        if (stack.includes(k)) return 'window';
+        if (resolved.has(k)) return 'good';
+        return 'idle';
+      });
+      const items = stack.map((idx) => ({ v: idx, state: idx === shownTop ? 'active' : 'window' }));
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('temps', temps, tempStates),
+          arr('res', res, resStates),
+          ptrs(n, ptrItems),
+          stackView('stack (indices)', items, maxDepth),
+          varsView({
+            i: o.i === undefined || o.i === null ? '—' : o.i,
+            t: o.i === undefined || o.i === null ? '—' : temps[o.i],
+            top: shownTop === null ? '—' : shownTop,
+            j: o.j === undefined || o.j === null ? '—' : o.j,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `res starts as ${n} zeros, one per day: each day's wait is unknown until a warmer reading shows up.`);
+    push(3, 'stack = []: no day is waiting for a warmer day yet. The stack will hold indices, coldest on top.');
+
+    for (let i = 0; i < n; i++) {
+      const t = temps[i];
+      const initialTop = stack.length ? stack[stack.length - 1] : null;
+      const willPop = initialTop !== null && temps[initialTop] < t;
+      push(
+        5,
+        initialTop === null
+          ? `i = ${i}, t = ${t}: stack is empty, so the while condition is false and nothing can be answered yet.`
+          : willPop
+            ? `i = ${i}, t = ${t}: temps[stack[-1]] = temps[${initialTop}] = ${temps[initialTop]} < ${t}, so index ${initialTop} has found its warmer day.`
+            : `i = ${i}, t = ${t}: temps[stack[-1]] = temps[${initialTop}] = ${temps[initialTop]} is not below ${t}, so the stack stays as it is.`,
+        { i }
+      );
+
+      let j = null;
+      while (stack.length && temps[stack[stack.length - 1]] < t) {
+        const top = stack[stack.length - 1];
+        j = stack.pop();
+        resolved.add(j);
+        const newTop = stack.length ? stack[stack.length - 1] : null;
+        push(
+          6,
+          `j = stack.pop() removes index ${j} (${temps[j]}°): today at ${t}° is the first warmer day it has seen.`,
+          { i, top: newTop, j }
+        );
+        const wait = i - j;
+        res[j] = wait;
+        resStates[j] = 'good';
+        push(
+          7,
+          `res[${j}] = i - j = ${i} - ${j} = ${wait}: index ${j} had to wait ${wait} day${wait === 1 ? '' : 's'} for a reading above ${temps[j]}°.`,
+          { i, top: newTop, j }
+        );
+        if (newTop !== null) {
+          const continues = temps[newTop] < t;
+          push(
+            5,
+            continues
+              ? `Check again: the new top is index ${newTop} with ${temps[newTop]}° < ${t}°, so index ${newTop} is answered by day ${i} too.`
+              : `Check again: the new top is index ${newTop} with ${temps[newTop]}° ≥ ${t}°, so no earlier day on the stack is colder than today.`,
+            { i, top: newTop, j }
+          );
+        }
+      }
+
+      stack.push(i);
+      push(
+        8,
+        stack.length === 1
+          ? `stack is empty now, so the while loop ends; push index ${i} (${t}°) as a new day still waiting for a warmer day.`
+          : `temps[${stack[stack.length - 2]}] = ${temps[stack[stack.length - 2]]}° is not below ${t}°, so index ${i} simply joins the stack.`,
+        { i, top: i, j }
+      );
+    }
+
+    res.forEach((v, k) => {
+      resStates[k] = v > 0 ? 'good' : 'dim';
+    });
+    push(9, `Return res = [${res.join(', ')}]: the ${stack.length} indices left on the stack never saw a warmer day, so their waits stay 0.`, {
+      top: null,
+      v: { answer: `[${res.join(', ')}]` },
+      finalAnswer: res.slice(),
+    });
+    return frames;
+  },
+  insight:
+    'The stack holds days whose warmer day has not arrived yet, and their temperatures are non-increasing from bottom to top. When today is warmer than the top, today is provably the first warmer day for that index: every day between was already pushed and either is still below it or was answered earlier. Each index is pushed once and popped at most once, so the nested while loop still performs only O(n) work in total.',
+  ladder: [
+    {
+      label: 'Scan forward from every day',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'For each day, look right until a warmer one appears; honest first attempt, but a falling-then-flat input repeats almost the same scan n times.',
+    },
+    {
+      label: 'Min-heap of (temperature, day)',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Push every day, and whenever the heap minimum is colder than today, pop it and record the wait. Correct, but the log factor buys nothing over a stack.',
+    },
+    {
+      label: 'Monotonic stack of indices',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Pop every colder index as soon as a warmer day arrives; each index is pushed and popped once. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why store indices on the stack instead of temperatures?',
+      a: 'The answer is measured in days, res[i - j], so the index j is what you need to fill the right slot and to compute the distance. The temperature is still available as temps[j] whenever you need to compare.',
+    },
+    {
+      q: 'What changes if the array is circular?',
+      a: 'Walk 2n positions using i % n and stop at the last index before the stack empties; an index that survives the second lap has no warmer day and keeps 0. The stack logic is unchanged, just the loop bound.',
+    },
+    {
+      q: 'How is this the same as "next greater element"?',
+      a: 'Both keep a monotonic stack of unresolved indices, but next-greater-element stores the value while this problem stores the distance. Swapping res[j] = i - j for res[j] = t turns this exact code into next greater element.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 14. Container With Most Water — LC 11, Medium, Two Pointers + Greedy */
+/* ================================================================== */
+
+const containerWithMostWater = {
+  id: 'container-with-most-water',
+  lc: 11,
+  title: 'Container With Most Water',
+  shortTitle: 'Most Water',
+  difficulty: 'Medium',
+  topics: ['Two Pointers', 'Greedy'],
+  structures: ['Array'],
+  tags: ['array', 'two pointers', 'greedy'],
+  statement:
+    'Each number in the array is the height of a vertical wall at that position. Pick two walls; together with the floor they hold min(height[l], height[r]) × (r - l) water. Return the largest area possible.',
+  sample: {
+    input: { height: [1, 8, 6, 2, 5, 4, 8, 3, 7] },
+    answer: 49,
+    inputText: 'height = [1,8,6,2,5,4,8,3,7]',
+    answerText: '49',
+  },
+  expected: 49,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def max_area(height):',
+    '    l, r = 0, len(height) - 1',
+    '    best = 0',
+    '    while l < r:',
+    '        h = min(height[l], height[r])',
+    '        best = max(best, h * (r - l))',
+    '        if height[l] < height[r]:',
+    '            l += 1',
+    '        else:',
+    '            r -= 1',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const height = sample.input.height;
+    const n = height.length;
+    const maxH = Math.max(...height);
+    const frames = [];
+    let l = 0;
+    let r = n - 1;
+    let best = 0;
+    let bestL = 0;
+    let bestR = n - 1;
+    let h = null;
+    let area = null;
+    let caption = 'the two walls at l and r';
+
+    const push = (line, note, o = {}) => {
+      const states = Array.from({ length: n }, (_, k) => {
+        if (k < l || k > r) return 'skip';
+        if (k === l || k === r) return 'window';
+        return 'idle';
+      });
+      const rows = [
+        { start: 0, end: height[l], state: 'window', label: `l=${l}: ${height[l]}` },
+        { start: 0, end: height[r], state: 'incoming', label: `r=${r}: ${height[r]}` },
+      ];
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('height', height, states),
+          win(n, l, r, 'gold'),
+          ptrs(n, [
+            { name: 'l', index: l, tone: 'teal' },
+            { name: 'r', index: r, tone: 'accent' },
+          ]),
+          barsView(0, maxH, rows, caption, 2, 'walls'),
+          varsView({
+            l,
+            r,
+            h: h === null ? '—' : h,
+            area: area === null ? '—' : area,
+            best,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `l starts on the first wall (index 0, height ${height[0]}) and r on the last (index ${r}, height ${height[r]}): the widest possible container.`);
+    push(3, 'best = 0: no pair of walls has been measured yet.');
+
+    while (l < r) {
+      const hl = height[l];
+      const hr = height[r];
+      const width = r - l;
+      h = Math.min(hl, hr);
+      caption = `h = min(${hl}, ${hr}) = ${h}`;
+      push(
+        5,
+        `l = ${l} (height ${hl}), r = ${r} (height ${hr}): the water can only rise to the shorter wall, so h = min(${hl}, ${hr}) = ${h}.`
+      );
+      const prevBest = best;
+      area = h * width;
+      if (area > best) {
+        best = area;
+        bestL = l;
+        bestR = r;
+      }
+      caption = `area = ${h} × ${width} = ${area}, best = ${best}`;
+      push(
+        6,
+        `The container is ${width} wide and ${h} high: area = h × (r - l) = ${h} × ${width} = ${area}; best = max(${prevBest}, ${area}) = ${best}.`,
+        {}
+      );
+      push(
+        7,
+        hl < hr
+          ? `height[l] = ${hl} < height[r] = ${hr}, so the left wall is the shorter one: keeping it can never beat moving it.`
+          : `height[l] = ${hl} ≥ height[r] = ${hr}, so the right wall is the shorter one (or a tie): it is the one to move inward.`,
+        {}
+      );
+      if (hl < hr) {
+        l += 1;
+        caption = `move l inward: ${hl} < ${hr}`;
+        push(8, `l += 1 moves l from ${l - 1} to ${l}: the old ${hl}-high wall is discarded because any container using it is at most ${hl} tall while already narrower.`, {});
+      } else {
+        r -= 1;
+        caption = `move r inward: ${hr} ≤ ${hl}`;
+        push(10, `r -= 1 moves r from ${r + 1} to ${r}: the old ${hr}-high wall is discarded because it cannot be the tall side of any larger container.`, {});
+      }
+      h = null;
+      area = null;
+    }
+
+    push(
+      11,
+      `l = ${l} and r = ${r} meet, so while l < r is false; return best = ${best} from the walls at indices ${bestL} and ${bestR} (heights ${height[bestL]} and ${height[bestR]} over width ${bestR - bestL}).`,
+      { v: { answer: String(best) }, finalAnswer: best }
+    );
+    return frames;
+  },
+  insight:
+    'For fixed walls the area is min(height[l], height[r]) × (r - l). Start with the widest pair: any later container is narrower, so the only way to beat the current area is to find a taller shorter-wall. Moving the taller wall inward can never help, because the width shrinks and the min can only stay the same or drop to the shorter wall you kept; therefore moving the shorter wall is the only move that can possibly improve the answer. Every index is discarded once, so the scan is O(n) time and O(1) space.',
+  ladder: [
+    {
+      label: 'Measure every pair of walls',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'Two nested loops over l < r compute every area directly; obviously right, and honest for small inputs.',
+    },
+    {
+      label: 'Sort walls by height and track the widest span',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Add positions in decreasing height order and keep the leftmost and rightmost index seen; each wall height times that span is a candidate. Correct, but sorting costs more than the scan needs.',
+    },
+    {
+      label: 'Two pointers, move the shorter wall',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Narrow from both ends and discard one wall per step; the greedy choice is safe because the taller wall is still available. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why not move the taller wall inward when the two walls tie?',
+      a: 'Either move is safe when they tie: the current area already uses that exact height and any narrower span with one of them removed has the same min and a smaller width. The code takes the else branch and moves r, discarding one equal-height wall.',
+    },
+    {
+      q: 'How would you also return the pair of indices?',
+      a: 'Whenever area beats best, store the current l and r alongside it. The loop and the pointer updates do not change; you simply return those two saved indices with the best value at the end.',
+    },
+    {
+      q: 'What if you could pick any number of walls instead of two?',
+      a: 'The water is trapped between walls using the standard trapping-rain-water scan: keep a running left maximum and right maximum in one pass (or two pointers) and add min(leftMax, rightMax) - height[i] at each bar. Same O(n) time.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 15. 3Sum — LC 15, Medium, Two Pointers + Sort & Sweep               */
+/* ================================================================== */
+
+const threeSum = {
+  id: '3sum',
+  lc: 15,
+  title: '3Sum',
+  shortTitle: '3Sum',
+  difficulty: 'Medium',
+  topics: ['Two Pointers', 'Sort & Sweep'],
+  structures: ['Array'],
+  tags: ['array', 'two pointers', 'sorting'],
+  statement:
+    'Given an array of integers, return every unique triple of values (at distinct indices) that adds up to zero. The answer must not contain duplicate triples.',
+  sample: {
+    input: { nums: [-1, 0, 1, 2, -1, -4] },
+    answer: [[-1, -1, 2], [-1, 0, 1]],
+    inputText: 'nums = [-1,0,1,2,-1,-4]',
+    answerText: '[[-1, -1, 2], [-1, 0, 1]]',
+  },
+  expected: [[-1, -1, 2], [-1, 0, 1]],
+  complexity: { time: 'O(n²)', space: 'O(n)' },
+  code: [
+    'def three_sum(nums):',
+    '    nums.sort()',
+    '    out = []',
+    '    for i, x in enumerate(nums):',
+    '        if i and x == nums[i - 1]:',
+    '            continue',
+    '        l, r = i + 1, len(nums) - 1',
+    '        while l < r:',
+    '            a, b = nums[l], nums[r]',
+    '            s = x + a + b',
+    '            if s == 0:',
+    '                out.append([x, a, b])',
+    '                while l < r and nums[l] == a:',
+    '                    l += 1',
+    '                while l < r and nums[r] == b:',
+    '                    r -= 1',
+    '            elif s < 0:',
+    '                l += 1',
+    '            else:',
+    '                r -= 1',
+    '    return out',
+  ],
+  buildTrace(sample) {
+    const sorted = sample.input.nums.slice().sort((p, q) => p - q);
+    const n = sorted.length;
+    const frames = [];
+    const out = [];
+
+    const fmtOut = (list) => '[' + list.map((t) => '[' + t.join(',') + ']').join(', ') + ']';
+    const signed = (x) => (x < 0 ? `(${x})` : `${x}`);
+
+    const push = (line, note, o = {}) => {
+      const i = o.i ?? null;
+      const l = o.l ?? null;
+      const r = o.r ?? null;
+      const states = sorted.map((_, k) => {
+        if (o.good && (k === i || k === l || k === r)) return 'good';
+        if (k === i) return 'window';
+        if (k === l || k === r) return 'active';
+        if (i !== null && k < i) return 'dim';
+        if (r !== null && k > r) return 'dim';
+        return 'idle';
+      });
+      const pointerItems = [];
+      if (i !== null) pointerItems.push({ name: 'i', index: i, tone: 'gold' });
+      if (l !== null) pointerItems.push({ name: 'l', index: l, tone: 'teal' });
+      if (r !== null) pointerItems.push({ name: 'r', index: r, tone: 'accent' });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums (sorted)', sorted, states),
+          ptrs(n, pointerItems),
+          varsView({
+            i: i === null ? '—' : i,
+            x: o.x === undefined ? '—' : o.x,
+            l: l === null ? '—' : l,
+            r: r === null ? '—' : r,
+            s: o.s === undefined ? '—' : o.s,
+            out: fmtOut(out),
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `nums.sort() puts the array in order: [${sorted.join(', ')}]. Equal values are now adjacent, which makes skipping duplicates simple.`);
+    push(3, 'out = []: no triple summing to zero has been recorded yet.');
+
+    for (let i = 0; i < n - 2; i++) {
+      const x = sorted[i];
+      if (i > 0 && x === sorted[i - 1]) {
+        push(6, `i = ${i}, x = ${x} repeats nums[${i - 1}], so continue skips it: every triple with ${x} as its first value was already found.`, {
+          i,
+          x,
+        });
+        continue;
+      }
+      push(
+        5,
+        i === 0
+          ? `i = 0, x = ${x}: there is no earlier index to repeat, so ${x} is the first value of the triple.`
+          : `i = ${i}, x = ${x} differs from nums[${i - 1}] = ${sorted[i - 1]}, so this first value is fresh.`,
+        { i, x }
+      );
+
+      let l = i + 1;
+      let r = n - 1;
+      push(
+        7,
+        `l = i + 1 = ${l} and r = ${n - 1}: the two pointers will hunt for a pair that sums to -x = ${-x}.`,
+        { i, x, l, r }
+      );
+
+      while (l < r) {
+        const a = sorted[l];
+        const b = sorted[r];
+        push(9, `i = ${i}, x = ${x}: the pair at the ends is a = nums[${l}] = ${a} and b = nums[${r}] = ${b}.`, {
+          i,
+          x,
+          l,
+          r,
+        });
+        const s = x + a + b;
+        push(10, `i = ${i}, l = ${l}, r = ${r}: s = x + a + b = ${signed(x)} + ${signed(a)} + ${signed(b)} = ${s}.`, {
+          i,
+          x,
+          l,
+          r,
+          s,
+        });
+
+        if (s === 0) {
+          out.push([x, a, b]);
+          push(12, `s = 0, so append [${x}, ${a}, ${b}] to out: out = ${fmtOut(out)}.`, {
+            i,
+            x,
+            l,
+            r,
+            s,
+            good: true,
+          });
+          const lBefore = l;
+          const rBefore = r;
+          while (l < r && sorted[l] === a) l += 1;
+          while (l < r && sorted[r] === b) r -= 1;
+          push(
+            13,
+            `Skip duplicates of a = ${a} and b = ${b}: l moves ${lBefore} → ${l} and r moves ${rBefore} → ${r}${l >= r ? ' (l now meets r, so the pair scan ends)' : ''}.`,
+            { i, x, l, r, s }
+          );
+        } else if (s < 0) {
+          const old = l;
+          l += 1;
+          push(18, `i = ${i}: s = ${s} < 0, so x + a + b is too small; move l right from ${old} to ${l} to raise the sum.`, {
+            i,
+            x,
+            l,
+            r,
+            s,
+          });
+        } else {
+          const old = r;
+          r -= 1;
+          push(20, `i = ${i}: s = ${s} > 0, so x + a + b is too large; move r left from ${old} to ${r} to lower the sum.`, {
+            i,
+            x,
+            l,
+            r,
+            s,
+          });
+        }
+      }
+    }
+
+    push(
+      21,
+      out.length
+        ? `The last starting positions have fewer than two elements to their right, so the scan ends: return out = ${fmtOut(out)}, ${out.length} unique triples.`
+        : `The last starting positions have fewer than two elements to their right, so the scan ends: no triple sums to 0, return out = [].`,
+      { v: { answer: fmtOut(out) }, finalAnswer: out.map((t) => t.slice()) }
+    );
+    return frames;
+  },
+  insight:
+    'After sorting, fixing the smallest value x at index i turns the problem into a two-pointer two-sum for the target -x: if nums[l] + nums[r] is too small only a larger l can help, and if it is too large only a smaller r can help, so each step discards one index. Skipping equal values at i, then past equal a and equal b after a hit, guarantees every triple is emitted once despite duplicate inputs. The fixed i loop times the linear two-pointer scan gives O(n²) time.',
+  ladder: [
+    {
+      label: 'Triple nested loops over all index triples',
+      complexity: 'O(n³) time · O(n) space',
+      note: 'Enumerate i < j < k, keep a set of sorted triples to remove duplicates. Honest but cubic; only fine for tiny arrays.',
+    },
+    {
+      label: 'Fix one value, hash the remaining pair',
+      complexity: 'O(n²) time · O(n) space',
+      note: 'For each i, scan j > i and look up whether -(x + nums[j]) was seen in a map. Same time bound as two pointers, but allocates a map each round.',
+    },
+    {
+      label: 'Sort, fix i, and scan l/r skipping duplicates',
+      complexity: 'O(n²) time · O(n) space',
+      note: 'Sorting costs O(n log n) and the two-pointer scan O(n²), with no extra map. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is skipping duplicates at i necessary if the two-pointer scan already skips pairs?',
+      a: 'Without it, a repeated value in the array would start the same pair search again and emit identical triples. Checking x == nums[i - 1] skips each repeated first value; the inner skips then remove repeated second and third values for the same i.',
+    },
+    {
+      q: 'What changes for 3Sum Closest or 4Sum?',
+      a: 'For closest, track the absolute difference between the running sum and the target instead of exact zero, and still move the pointer that improves the sum. For 4Sum, add one outer loop and reduce to 3Sum on the remaining suffix, with the same duplicate skipping at every level.',
+    },
+    {
+      q: 'Can you beat O(n²) in the worst case?',
+      a: 'It is conjectured that no truly sub-quadratic algorithm exists for general integer 3SUM; the standard reduction shows many geometric problems inherit the same barrier. So sort + two pointers, or the hash variant, is the expected answer.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 16. Kth Largest Element in an Array — LC 215, Medium, Heap          */
+/* ================================================================== */
+
+const kthLargestElement = {
+  id: 'kth-largest-element',
+  lc: 215,
+  title: 'Kth Largest Element in an Array',
+  shortTitle: 'Kth Largest',
+  difficulty: 'Medium',
+  topics: ['Heap'],
+  structures: ['Array', 'Heap'],
+  tags: ['array', 'heap', 'selection'],
+  statement:
+    'Given an integer array and an integer k, return the k-th largest value in the array (counting by value, not by distinct values), without sorting the whole array.',
+  sample: {
+    input: { nums: [3, 2, 1, 5, 6, 4], k: 2 },
+    answer: 5,
+    inputText: 'nums = [3,2,1,5,6,4], k = 2',
+    answerText: '5',
+  },
+  expected: 5,
+  complexity: { time: 'O(n log k)', space: 'O(k)' },
+  code: [
+    'def find_kth_largest(nums, k):',
+    '    import heapq',
+    '    heap = []',
+    '    for x in nums:',
+    '        heapq.heappush(heap, x)',
+    '        if len(heap) > k:',
+    '            heapq.heappop(heap)',
+    '    return heap[0]',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const k = sample.input.k;
+    const n = nums.length;
+    const frames = [];
+    const heap = [];
+
+    const heapText = () => '[' + heap.join(', ') + ']';
+
+    // heapq's min-heap: push appends and sifts up; pop moves the last item to
+    // the root and sifts it down, exactly like the Python library does.
+    const heapPush = (v) => {
+      heap.push(v);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (heap[parent] <= heap[i]) break;
+        [heap[parent], heap[i]] = [heap[i], heap[parent]];
+        i = parent;
+      }
+    };
+    const heapPop = () => {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          const left = 2 * i + 1;
+          const right = left + 1;
+          let smallest = i;
+          if (left < heap.length && heap[left] < heap[smallest]) smallest = left;
+          if (right < heap.length && heap[right] < heap[smallest]) smallest = right;
+          if (smallest === i) break;
+          [heap[smallest], heap[i]] = [heap[i], heap[smallest]];
+          i = smallest;
+        }
+      }
+      return top;
+    };
+
+    const slots = Math.max(1, Math.min(k + 1, n, 15));
+
+    const push = (line, note, o = {}) => {
+      const i = o.i ?? null;
+      const states = nums.map((_, idx) => {
+        if (i === null) return o.final ? 'dim' : 'idle';
+        if (idx < i) return 'dim';
+        if (idx === i) return 'active';
+        return 'idle';
+      });
+      const items = heap.map((v, idx) => {
+        let state = o.heapStates?.[idx] ?? 'idle';
+        if (o.activeValue !== undefined && v === o.activeValue && state === 'idle') state = 'active';
+        return { v, state };
+      });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, states),
+          ptrs(n, i === null ? [] : [{ name: 'i', index: i, tone: 'accent' }]),
+          heapView('min-heap (size ≤ k)', items, slots),
+          varsView({
+            k,
+            i: i === null ? '—' : i,
+            x: o.x === undefined ? '—' : o.x,
+            heap: heapText(),
+            size: heap.length,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `import heapq brings in Python's binary min-heap helpers; no data has been read yet.`);
+    push(3, `heap = []: keep a min-heap of at most k = ${k} values. Its root is always the smallest of those kept, so it becomes the kth largest.`);
+
+    for (let i = 0; i < n; i++) {
+      const x = nums[i];
+      push(4, `i = ${i}: read x = nums[${i}] = ${x}.`, { i, x });
+      heapPush(x);
+      push(5, `i = ${i}: heapq.heappush(heap, ${x}) places ${x} in the heap, which is now ${heapText()} (${heap.length} item${heap.length === 1 ? '' : 's'}).`, {
+        i,
+        x,
+        activeValue: x,
+      });
+      if (heap.length > k) {
+        const root = heap[0];
+        push(6, `i = ${i}: len(heap) = ${heap.length} > k = ${k}, so the smallest value at the root, ${root}, is the one to drop.`, {
+          i,
+          x,
+          heapStates: { 0: 'bad' },
+        });
+        const popped = heapPop();
+        push(7, `i = ${i}: heapq.heappop(heap) removes ${popped}; the heap is back to ${heapText()}, holding only the k = ${k} largest values seen so far.`, {
+          i,
+          x,
+          heapStates: { 0: 'good' },
+        });
+      } else {
+        push(6, `i = ${i}: len(heap) = ${heap.length} is not greater than k = ${k}, so nothing is popped.`, { i, x });
+      }
+    }
+
+    const answer = heap[0];
+    push(8, `return heap[0]: the heap kept the k = ${k} largest values ${heapText()}, and its smallest, the root ${answer}, is the kth largest overall.`, {
+      heapStates: { 0: 'good' },
+      v: { x: '—', answer: String(answer) },
+      finalAnswer: answer,
+    });
+    return frames;
+  },
+  insight:
+    'Keep a min-heap of at most k values. Its root is the smallest value among the k largest seen so far, which is exactly the current kth largest. Every new value is pushed; if the heap exceeds k items, the root (the one value that can no longer be in the final top k) is popped. After every element has been offered, the heap holds the k largest values and its root answers the question. Each element costs O(log k) heap work and the heap holds at most k + 1 items.',
+  ladder: [
+    {
+      label: 'Sort and index from the end',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Sort the whole array and return nums[-k]; shortest code, but it orders elements that never need to be ordered.',
+    },
+    {
+      label: 'Min-heap of size k',
+      complexity: 'O(n log k) time · O(k) space',
+      note: 'One pass, pushing each value and popping the smallest whenever the heap grows past k. Traced above.',
+    },
+    {
+      label: "Quickselect (Hoare's partition)",
+      complexity: 'O(n) average · O(n) worst-case time · O(1) space',
+      note: 'Partition around a pivot and recurse into only the side that contains the kth position; linear on average, quadratic on bad pivots (guard with random or median-of-medians).',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why a min-heap of size k instead of a max-heap of the whole array?',
+      a: 'A size-k min-heap keeps the k best candidates and exposes the weakest of them at the root for eviction in O(log k). A max-heap of all n values would build in O(n) but then need k pops at O(log n) each, and it stores every element.',
+    },
+    {
+      q: 'What if the array is a stream and kth largest is asked repeatedly?',
+      a: 'Keep the same size-k min-heap alive across queries. Each new stream value is pushed and the root is popped when the size exceeds k, so every update is O(log k) and the current answer is always heap[0].',
+    },
+    {
+      q: 'How does quickselect achieve O(n) average time?',
+      a: 'Partition the array around a pivot like quicksort, but only descend into the one side containing index n - k. Each partition costs linear work on a shrinking range, and the expected sum is geometric, giving O(n) average; random pivots avoid the sorted-input quadratic case.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 17. Number of Islands — LC 200, Medium, Graph Traversal (DFS)        */
+/* ================================================================== */
+
+const numberOfIslands = {
+  id: 'number-of-islands',
+  lc: 200,
+  title: 'Number of Islands',
+  shortTitle: 'Number of Islands',
+  difficulty: 'Medium',
+  topics: ['Graph Traversal'],
+  structures: ['Matrix'],
+  tags: ['matrix', 'grid', 'dfs', 'flood fill'],
+  statement:
+    'Given a grid of "1" (land) and "0" (water), count the islands: groups of land cells connected horizontally or vertically. Diagonal neighbours do not connect.',
+  sample: {
+    input: { grid: ['1100', '1100', '0010', '0001'] },
+    answer: 3,
+    inputText: 'grid = ["1100","1100","0010","0001"]',
+    answerText: '3',
+  },
+  expected: 3,
+  complexity: { time: 'O(m · n)', space: 'O(m · n)' },
+  code: [
+    'def num_islands(grid):',
+    '    m, n = len(grid), len(grid[0])',
+    '    count = 0',
+    '    def sink(r, c):',
+    '        if (r < 0 or r >= m or c < 0 or c >= n',
+    '                or grid[r][c] != "1"):',
+    '            return',
+    '        grid[r][c] = "0"',
+    '        sink(r + 1, c)',
+    '        sink(r - 1, c)',
+    '        sink(r, c + 1)',
+    '        sink(r, c - 1)',
+    '    for r in range(m):',
+    '        for c in range(n):',
+    '            if grid[r][c] == "1":',
+    '                count += 1',
+    '                sink(r, c)',
+    '    return count',
+  ],
+  buildTrace(sample) {
+    const raw = sample.input.grid;
+    const grid = raw.map((row) => (Array.isArray(row) ? row.map(String) : Array.from(String(row))));
+    const m = grid.length;
+    const n = grid[0].length;
+    const frames = [];
+    const land = grid.map((row) => row.map((ch) => ch === '1'));
+    const sunk = Array.from({ length: m }, () => Array(n).fill(false));
+
+    // Run the same DFS the Python code runs, recording the cells of each island
+    // in the order they are sunk (down, up, right, left).
+    const work = grid.map((row) => row.slice());
+    const islands = [];
+    const sink = (r, c, cells) => {
+      if (r < 0 || r >= m || c < 0 || c >= n || work[r][c] !== '1') return;
+      work[r][c] = '0';
+      cells.push([r, c]);
+      sink(r + 1, c, cells);
+      sink(r - 1, c, cells);
+      sink(r, c + 1, cells);
+      sink(r, c - 1, cells);
+    };
+    for (let r = 0; r < m; r++) {
+      for (let c = 0; c < n; c++) {
+        if (work[r][c] === '1') {
+          const cells = [];
+          sink(r, c, cells);
+          islands.push({ start: [r, c], cells });
+        }
+      }
+    }
+
+    const push = (line, note, o = {}) => {
+      const cells = land.map((row, r) =>
+        row.map((isLand, c) => {
+          let state = 'dim';
+          if (o.active && o.active[0] === r && o.active[1] === c) state = 'active';
+          else if (!isLand) state = 'dim';
+          else if (sunk[r][c]) state = 'visited';
+          else state = 'idle';
+          return { v: land[r][c] ? '1' : '0', state };
+        })
+      );
+      const frame = {
+        line,
+        note,
+        views: [
+          gridView('grid', cells, o.cursorRow ?? null),
+          varsView({
+            r: o.r === undefined || o.r === null ? '—' : o.r,
+            c: o.c === undefined || o.c === null ? '—' : o.c,
+            flood: o.flood ? `(${o.flood[0]}, ${o.flood[1]})` : '—',
+            count: o.count === undefined ? '—' : o.count,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `m = ${m} rows and n = ${n} columns. '1' marks land and '0' marks water; the scan will visit every cell once.`, {
+      count: '—',
+    });
+    push(3, 'count = 0: no island has been found yet.', { count: 0 });
+    push(13, 'The outer loop starts at r = 0; each time the scan stands on a land cell, it will flood that whole island and count it.', {
+      r: 0,
+      count: 0,
+      cursorRow: 0,
+    });
+
+    let count = 0;
+    islands.forEach((island, k) => {
+      const [sr, sc] = island.start;
+      push(15, `The scan reaches (${sr}, ${sc}): grid[${sr}][${sc}] = '1' is land, so this is the start of island number ${k + 1}.`, {
+        r: sr,
+        c: sc,
+        count,
+        active: [sr, sc],
+        cursorRow: sr,
+      });
+      count += 1;
+      push(16, `count += 1 makes count = ${count}; the new island is rooted at (${sr}, ${sc}), and sink will mark every cell it reaches.`, {
+        r: sr,
+        c: sc,
+        count,
+        active: [sr, sc],
+        cursorRow: sr,
+      });
+
+      if (k === 0) {
+        // Show the first island cell by cell so the flood-fill mechanics are visible.
+        island.cells.forEach(([r, c], idx) => {
+          sunk[r][c] = true;
+          if (idx === 0) {
+            push(8, `sink(${r}, ${c}): the cell holds '1', so mark grid[${r}][${c}] = '0' (visited) and recurse down, up, right, left.`, {
+              r: sr,
+              c: sc,
+              flood: [r, c],
+              count,
+              active: [r, c],
+              cursorRow: sr,
+            });
+          } else {
+            push(8, `The recursive call on (${r}, ${c}) finds land, marks it '0' (visited) and tries its four neighbours from there.`, {
+              r: sr,
+              c: sc,
+              flood: [r, c],
+              count,
+              active: [r, c],
+              cursorRow: sr,
+            });
+          }
+        });
+        const list = island.cells.map(([r, c]) => `(${r}, ${c})`).join(', ');
+        push(17, `sink(${sr}, ${sc}) returns after visiting all ${island.cells.length} cells of this island: ${list}.`, {
+          r: sr,
+          c: sc,
+          count,
+          cursorRow: sr,
+        });
+      } else {
+        for (const [r, c] of island.cells) sunk[r][c] = true;
+        if (island.cells.length === 1) {
+          push(17, `sink(${sr}, ${sc}) checks the four neighbours of (${sr}, ${sc}) - all are water or out of bounds - marks it visited and returns.`, {
+            r: sr,
+            c: sc,
+            count,
+            cursorRow: sr,
+          });
+        } else {
+          const list = island.cells.map(([r, c]) => `(${r}, ${c})`).join(', ');
+          push(17, `sink(${sr}, ${sc}) floods the rest of this ${island.cells.length}-cell island through ${list} and returns.`, {
+            r: sr,
+            c: sc,
+            count,
+            cursorRow: sr,
+          });
+        }
+      }
+    });
+
+    push(
+      18,
+      count === 0
+        ? 'return count: the scan is finished and no land cell was found, so there are 0 islands.'
+        : `return count: the scan is finished and ${count} separate island${count === 1 ? '' : 's'} ${count === 1 ? 'was' : 'were'} found; every land cell was sunk exactly once.`,
+      { count, v: { answer: String(count) }, finalAnswer: count }
+    );
+    return frames;
+  },
+  insight:
+    'Scan every cell once; whenever an unvisited land cell appears it must belong to a new island, so incrementing count before flooding is safe. The flood-fill sinks every land cell reachable in four directions, which is exactly the definition of connected land, so each island is counted once and never again. Because a sunk cell becomes water, no cell is ever entered twice; the total work is O(m · n) and the recursion stack can hold up to m · n cells in the worst case.',
+  ladder: [
+    {
+      label: 'Recursive flood fill from every land cell',
+      complexity: 'O(m · n) time · O(m · n) stack space',
+      note: 'The shortest correct version and the one traced; very deep islands can overflow Python\'s recursion limit.',
+    },
+    {
+      label: 'Iterative DFS with an explicit stack',
+      complexity: 'O(m · n) time · O(m · n) space',
+      note: 'Push neighbours instead of recursing, so large grids cannot overflow the call stack; same idea, own memory.',
+    },
+    {
+      label: 'Breadth-first flood fill',
+      complexity: 'O(m · n) time · O(m · n) space',
+      note: 'A queue visits cells in rings from the starting cell; equivalent result, the queue can hold one whole ring at once.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why does the count not double-count cells inside one island?',
+      a: 'sink changes every visited land cell to water ("0"). The outer scan only starts a new flood when it finds a "1", so once an island has been sunk, no later cell in it can trigger a second count.',
+    },
+    {
+      q: 'How would you also return the size of the largest island?',
+      a: 'Have sink return the number of cells it marked (1 plus the sums from its four neighbours), and keep a running maximum in the outer loop. The complexity is unchanged; only the return value grows.',
+    },
+    {
+      q: 'What changes if diagonal connections count?',
+      a: 'Add the four diagonal offsets (r ± 1, c ± 1) to the neighbour list inside sink. The rest of the code is identical; only the notion of "adjacent" changes.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 18. Coin Change — LC 322, Medium, Dynamic Programming              */
+/* ================================================================== */
+
+const coinChange = {
+  id: 'coin-change',
+  lc: 322,
+  title: 'Coin Change',
+  shortTitle: 'Coin Change',
+  difficulty: 'Medium',
+  topics: ['Dynamic Programming'],
+  structures: ['Array'],
+  tags: ['array', 'dynamic programming', 'coins'],
+  statement:
+    'Given coin denominations and a target amount, return the fewest coins that add up to the amount. Every coin may be used any number of times; if the amount cannot be made, return -1.',
+  sample: {
+    input: { coins: [1, 2, 5], amount: 11 },
+    answer: 3,
+    inputText: 'coins = [1,2,5], amount = 11',
+    answerText: '3  (5 + 5 + 1)',
+  },
+  expected: 3,
+  complexity: { time: 'O(amount · coins)', space: 'O(amount)' },
+  code: [
+    'def coin_change(coins, amount):',
+    '    INF = amount + 1',
+    '    dp = [0] + [INF] * amount',
+    '    for x in range(1, amount + 1):',
+    '        for c in coins:',
+    '            if c <= x:',
+    '                cand = dp[x - c] + 1',
+    '                dp[x] = min(dp[x], cand)',
+    '    best = dp[amount]',
+    '    return best if best < INF else -1',
+  ],
+  buildTrace(sample) {
+    const coins = sample.input.coins;
+    const amount = sample.input.amount;
+    const INF = amount + 1;
+    const frames = [];
+    const dp = [0, ...Array(amount).fill(INF)];
+    let bestSeen = null;
+
+    const disp = (v) => (v >= INF ? '∞' : String(v));
+
+    const push = (line, note, o = {}) => {
+      const x = o.x ?? null;
+      const cells = dp.map((v, k) => {
+        let state = 'dim';
+        if (k < x) state = 'good';
+        else if (k === x) state = o.improved ? 'good' : 'active';
+        else if (x === null && o.done) state = k === amount ? (o.unreachable ? 'bad' : 'good') : 'good';
+        if (o.prevCell !== undefined && k === o.prevCell) state = 'window';
+        return { v: disp(v), state };
+      });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('dp', cells.map((c) => c.v), cells.map((c) => c.state)),
+          ptrs(amount + 1, x === null ? [] : [{ name: 'x', index: x, tone: 'accent' }]),
+          annot(o.annot ?? '', x === null ? amount : x, amount + 1, o.annotTone ?? 'teal'),
+          varsView({
+            x: x === null ? '—' : x,
+            c: o.c === undefined ? '—' : o.c,
+            prev: o.prev === undefined ? '—' : o.prev,
+            cand: o.cand === undefined ? '—' : o.cand,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `INF = amount + 1 = ${INF}: a made-up cost larger than any possible answer (at most ${amount} coins), used for "not reachable yet".`);
+    push(3, `dp = [0, ∞, …, ∞] with ${amount + 1} cells: making 0 takes 0 coins, and every larger amount starts at the sentinel ${INF} (drawn ∞).`, {
+      done: false,
+    });
+
+    for (let x = 1; x <= amount; x++) {
+      push(4, `x = ${x}: fill dp[${x}] by trying every coin that fits inside ${x}.`, { x });
+      const skipped = coins.filter((c) => c > x);
+      if (skipped.length) {
+        push(
+          6,
+          skipped.length === coins.length
+            ? `x = ${x}: every coin (${skipped.join(', ')}) is larger than ${x}, so the condition c <= x is false and dp[${x}] stays ∞.`
+            : `x = ${x}: coins larger than ${x} are skipped: ${skipped.join(', ')} (the condition c <= x is false for them).`,
+          { x }
+        );
+      }
+      for (const c of coins) {
+        if (c > x) continue;
+        const prevVal = dp[x - c];
+        const candRaw = prevVal + 1;
+        const before = dp[x];
+        const improved = candRaw < before;
+        if (improved) dp[x] = candRaw;
+        const prevDisp = disp(prevVal);
+        const candDisp = disp(candRaw);
+        const beforeDisp = disp(before);
+        const afterDisp = disp(dp[x]);
+        let note;
+        if (prevVal >= INF) {
+          note = `x = ${x}, coin ${c}: dp[${x - c}] is still ∞ (the sentinel ${INF}), so ${INF} + 1 = ${candRaw} cannot beat dp[${x}] = ${beforeDisp}; dp[${x}] stays ${afterDisp}.`;
+        } else if (improved) {
+          note = `x = ${x}, coin ${c}: dp[${x - c}] + 1 = ${prevVal} + 1 = ${candRaw} < dp[${x}] = ${beforeDisp}, so dp[${x}] becomes ${afterDisp}.`;
+        } else {
+          note = `x = ${x}, coin ${c}: dp[${x - c}] + 1 = ${prevVal} + 1 = ${candRaw} is not below dp[${x}] = ${beforeDisp}, so dp[${x}] stays ${afterDisp}.`;
+        }
+        push(8, note, {
+          x,
+          c,
+          prevCell: x - c,
+          prev: prevDisp,
+          cand: candDisp,
+          improved,
+          annot: prevVal >= INF ? `coin ${c}: dp[${x - c}] is ∞, no help` : `coin ${c}: dp[${x - c}] + 1 = ${prevVal} + 1 = ${candRaw}`,
+          annotTone: improved ? 'teal' : 'neutral',
+        });
+      }
+    }
+
+    bestSeen = dp[amount];
+    const reachable = bestSeen < INF;
+    push(9, reachable ? `best = dp[${amount}] = ${bestSeen}: the table is full and the last cell holds ${bestSeen} coins.` : `best = dp[${amount}] = ∞ (the sentinel ${INF}): the table is full and the last cell is still unreachable.`, {
+      done: true,
+      unreachable: !reachable,
+      annot: reachable ? `best = dp[${amount}] = ${bestSeen}` : `dp[${amount}] is still ∞`,
+      annotTone: reachable ? 'teal' : 'accent',
+    });
+    push(
+      10,
+      reachable
+        ? `return best = ${bestSeen} because ${bestSeen} < INF = ${INF}: ${bestSeen} coin${bestSeen === 1 ? '' : 's'} is the fewest that makes ${amount}.`
+        : `best = ∞ (${INF}) is not < INF = ${INF}, so no combination of ${coins.join(', ')} makes ${amount}: return -1.`,
+      {
+        done: true,
+        unreachable: !reachable,
+        annot: reachable ? `return dp[${amount}] = ${bestSeen}` : 'unreachable → return -1',
+        annotTone: reachable ? 'teal' : 'accent',
+        v: { answer: String(reachable ? bestSeen : -1), x: '—' },
+        finalAnswer: reachable ? bestSeen : -1,
+      }
+    );
+    return frames;
+  },
+  insight:
+    'dp[x] is the fewest coins that make x, with dp[0] = 0 as the empty case. Any optimal way to make x ends with some coin c, and the rest must itself be optimal for x - c, so dp[x] = min(dp[x - c] + 1) over coins c ≤ x. Every right-hand side uses a smaller amount, so filling x from 1 upward sees all the values it needs. The sentinel amount + 1 marks unreachable cells, because no real answer can exceed amount coins; if dp[amount] keeps the sentinel, the amount cannot be made.',
+  ladder: [
+    {
+      label: 'Greedy: always take the largest coin that fits',
+      complexity: 'O(amount) time · O(1) space',
+      note: 'Fast and tempting, but wrong: coins [1, 3, 4] and amount 6 gives 4 + 1 + 1 (three coins) while 3 + 3 is two. Greedy cannot be trusted.',
+    },
+    {
+      label: 'Breadth-first search over remaining amounts',
+      complexity: 'O(amount · coins) time · O(amount) space',
+      note: 'Each edge subtracts one coin; BFS finds the first time amount - total hits 0. Same bound as the table, but needs a visited array and a queue.',
+    },
+    {
+      label: 'Bottom-up DP table',
+      complexity: 'O(amount · coins) time · O(amount) space',
+      note: 'Fill dp[x] for x = 1…amount from smaller cells; one array, no queue. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is INF set to amount + 1 instead of a huge number like 10⁹?',
+      a: 'Any real answer uses at most amount coins (every coin is worth at least 1), so amount + 1 is larger than every achievable value and small enough that adding 1 never overflows in normal integer ranges. It also makes the final test simply dp[amount] < INF.',
+    },
+    {
+      q: 'How would you reconstruct which coins were used?',
+      a: 'Store a choice array when dp[x] improves: choice[x] = c. Walk back from amount: output c = choice[x], set x = x - c, and repeat until x reaches 0. The walk takes O(answer) steps and shows an optimal multiset of coins.',
+    },
+    {
+      q: 'What if each coin could be used only once?',
+      a: 'That is the 0/1 knapsack version: iterate coins on the outside and amounts downward from their target so each coin is counted once, or keep a two-dimensional table indexed by coin and amount. Going upward, as here, is what allows unlimited reuse.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 19. Maximum Depth of Binary Tree — LC 104, Easy, Recursion & DFS    */
+/* ================================================================== */
+
+const maximumDepth = {
+  id: 'maximum-depth',
+  lc: 104,
+  title: 'Maximum Depth of Binary Tree',
+  shortTitle: 'Maximum Depth',
+  difficulty: 'Easy',
+  topics: ['Recursion & DFS'],
+  structures: ['Tree'],
+  tags: ['tree', 'binary tree', 'recursion', 'dfs'],
+  statement:
+    'Given the root of a binary tree, return how many nodes lie on the longest path from the root down to a leaf (the tree\'s maximum depth). An empty tree has depth 0.',
+  sample: {
+    input: {
+      nodes: [
+        { v: 3, left: 1, right: 2 },
+        { v: 9, left: null, right: null },
+        { v: 20, left: 3, right: 4 },
+        { v: 15, left: null, right: null },
+        { v: 7, left: null, right: null },
+      ],
+    },
+    answer: 3,
+    inputText: 'root = [3, 9, 20, null, null, 15, 7]',
+    answerText: '3',
+  },
+  expected: 3,
+  complexity: { time: 'O(n)', space: 'O(h)' },
+  code: [
+    'def max_depth(root):',
+    '    if root is None:',
+    '        return 0',
+    '    left = max_depth(root.left)',
+    '    right = max_depth(root.right)',
+    '    return 1 + max(left, right)',
+  ],
+  buildTrace(sample) {
+    const spec = sample.input.nodes;
+    const frames = [];
+    const nodes = spec.map((nd) => ({ v: nd.v, left: nd.left ?? null, right: nd.right ?? null }));
+    const root = 0;
+    const stackFrames = []; // active calls, bottom -> top: { idx, left, right }
+    const done = new Set();
+
+    let maxStack = 1;
+    const probe = (idx, d) => {
+      maxStack = Math.max(maxStack, d);
+      if (nodes[idx].left !== null) probe(nodes[idx].left, d + 1);
+      if (nodes[idx].right !== null) probe(nodes[idx].right, d + 1);
+    };
+    probe(root, 1);
+
+    const push = (line, note, o = {}) => {
+      const top = stackFrames[stackFrames.length - 1];
+      const cur = top ? top.idx : null;
+      const states = nodes.map((_, k) => {
+        if (done.has(k)) return 'good';
+        if (k === cur) return 'active';
+        if (stackFrames.some((f) => f.idx === k)) return 'window';
+        return 'idle';
+      });
+      const stackItems = stackFrames.map((f, k) => ({
+        v: nodes[f.idx].v,
+        state: done.has(f.idx) ? 'good' : k === stackFrames.length - 1 ? 'active' : 'window',
+      }));
+      const leftTxt = top && top.left !== null ? String(top.left) : '—';
+      const rightTxt = top && top.right !== null ? String(top.right) : '—';
+      const frame = {
+        line,
+        note,
+        views: [
+          treeView(
+            nodes.map((nd, k) => ({ v: nd.v, left: nd.left, right: nd.right, state: states[k] })),
+            cur === null ? [] : [{ name: 'node', node: cur, tone: 'accent' }]
+          ),
+          stackView('call stack', stackItems, maxStack),
+          varsView({
+            node: cur === null ? 'None' : nodes[cur].v,
+            left: leftTxt,
+            right: rightTxt,
+            depth: o.depth === undefined ? '—' : o.depth,
+            answer: o.answer === undefined ? '—' : o.answer,
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    const enter = (idx) => {
+      const node = nodes[idx];
+      stackFrames.push({ idx, left: null, right: null });
+      push(2, `max_depth(${node.v}) starts: root is node ${node.v}, not None, so the base case does not fire and its children are next.`);
+
+      if (node.left === null) {
+        stackFrames[stackFrames.length - 1].left = 0;
+        push(4, `At node ${node.v}: root.left is None, so max_depth(None) reaches line 2, returns 0 on line 3, and left = 0.`);
+      } else {
+        const child = nodes[node.left];
+        push(4, `At node ${node.v}: root.left is node ${child.v}, so line 4 calls max_depth(${child.v}) and waits for its answer.`);
+        const val = enter(node.left);
+        stackFrames[stackFrames.length - 1].left = val;
+      }
+
+      if (node.right === null) {
+        stackFrames[stackFrames.length - 1].right = 0;
+        push(5, `At node ${node.v}: left = ${stackFrames[stackFrames.length - 1].left} is known; root.right is None, so max_depth(None) returns 0 and right = 0.`);
+      } else {
+        const child = nodes[node.right];
+        const leftVal = stackFrames[stackFrames.length - 1].left;
+        push(5, `At node ${node.v}: left = ${leftVal} came back from the left subtree; root.right is node ${child.v}, so line 5 calls max_depth(${child.v}).`);
+        const val = enter(node.right);
+        stackFrames[stackFrames.length - 1].right = val;
+      }
+
+      const top = stackFrames[stackFrames.length - 1];
+      const depth = 1 + Math.max(top.left, top.right);
+      done.add(idx);
+      const isRoot = stackFrames.length === 1;
+      push(
+        6,
+        isRoot
+          ? `At node ${node.v}: return 1 + max(left, right) = 1 + max(${top.left}, ${top.right}) = ${depth}. max_depth(${node.v}) is the root's answer: the tree has depth ${depth}.`
+          : `At node ${node.v}: return 1 + max(left, right) = 1 + max(${top.left}, ${top.right}) = ${depth}; that value is handed back to its caller.`,
+        { depth, answer: isRoot ? String(depth) : '—', finalAnswer: isRoot ? depth : undefined }
+      );
+      stackFrames.pop();
+      return depth;
+    };
+
+    enter(root);
+    return frames;
+  },
+  insight:
+    'The depth of a tree is 1 plus the larger depth of its two subtrees, and an empty subtree has depth 0. That recursive definition is also the algorithm: solve both children first because the parent cannot pick a larger value until both answers are in. Each node is visited once, so time is O(n); the call stack grows to the height h of the tree, which is O(log n) when balanced but O(n) for a chain.',
+  ladder: [
+    {
+      label: 'Walk every root-to-leaf path and take the longest',
+      complexity: 'O(n · h) time · O(h) space',
+      note: 'Enumerate all paths and measure each; easy to picture but repeats work on skewed trees.',
+    },
+    {
+      label: 'Breadth-first search, count levels',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Queue the root, process one whole level per round and count rounds. Linear, but the queue can hold half the tree at once.',
+    },
+    {
+      label: 'Recursive post-order DFS: 1 + max(left, right)',
+      complexity: 'O(n) time · O(h) space',
+      note: 'Each node adds one to the deeper child; the stack is only the current root-to-node path. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'What is the space complexity of the recursive solution?',
+      a: 'O(h) for the call stack, where h is the tree height, because only one root-to-leaf path is on the stack at a time. That is O(log n) for a balanced tree but O(n) for a completely skewed one, so a skewed input is the recursion-limit risk.',
+    },
+    {
+      q: 'How would you also compute the diameter of the tree?',
+      a: 'In the same post-order pass, at each node compute leftDepth + rightDepth and keep the maximum as a running diameter. Each node still returns its own depth to its parent, so one O(n) traversal answers both.',
+    },
+    {
+      q: 'How would you compute depth iteratively to avoid recursion limits?',
+      a: 'Use an explicit stack of (node, depth) pairs and keep the largest depth seen, or use BFS with a queue and count levels. Both simulate the recursion without growing Python\'s call stack.',
+    },
+  ],
+};
+
+/* ------------------------------------------------------------------ */
+/* Exports                                                            */
+/* ------------------------------------------------------------------ */
+
+export const PROBLEMS = [
+  twoSum,
+  longestSubstring,
+  validParentheses,
+  maximumSubarray,
+  linkedListCycle,
+  bestTime,
+  searchRotated,
+  houseRobber,
+  productExceptSelf,
+  mergeIntervals,
+  validAnagram,
+  reverseLinkedList,
+  dailyTemperatures,
+  containerWithMostWater,
+  threeSum,
+  kthLargestElement,
+  numberOfIslands,
+  coinChange,
+  maximumDepth,
+];
+
+const byId = new Map(PROBLEMS.map((p) => [p.id, p]));
+
+export function getProblem(id) {
+  return byId.get(id) || null;
+}
