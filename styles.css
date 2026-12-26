@@ -1286,6 +1286,56 @@ a {
   font-weight: 600;
 }
 
+/* horizontal deque strip: same primitive, laid out left (front) to right (back) */
+.stack-row-mode .stack-zone {
+  min-height: 42px;
+  align-items: center;
+}
+
+.stack-body.is-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.stack-body.is-row::before,
+.stack-body.is-row::after {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.stack-body.is-row::before {
+  content: "front →";
+  margin-right: 4px;
+}
+
+.stack-body.is-row::after {
+  content: "← back";
+  margin-left: 4px;
+}
+
+.stack-row-mode .stack-row {
+  height: 34px;
+}
+
+.stack-row-mode .stack-cell {
+  width: 42px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.stack-row-mode .stack-empty {
+  position: static;
+  transform: none;
+  height: 34px;
+}
+
 /* --- hashmap --- */
 
 .view-hashmap {
@@ -1505,6 +1555,15 @@ a {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
+}
+
+.grid-board[data-cols="9"] {
+  gap: 4px;
+}
+
+.grid-board[data-cols="9"] .gcell {
+  height: 33px;
+  font-size: 13px;
 }
 
 .gcell {
@@ -1912,6 +1971,13 @@ a {
   border-color: var(--teal);
 }
 
+.bar.s-water {
+  background: linear-gradient(180deg, var(--teal-tint), var(--teal-line));
+  border-color: var(--teal);
+  border-style: solid;
+  box-shadow: inset 0 -3px 0 -1px var(--teal-line);
+}
+
 .bar-axis {
   height: 28px;
   align-items: end;
@@ -2001,6 +2067,19 @@ a {
 .var-chip .veq {
   margin: 0 2px;
   color: var(--ink-2);
+}
+
+/* A long value (for example a 43-character JSON answer) wraps inside its chip
+   instead of pushing the stage sideways on a narrow screen. */
+.view-vars .var-chip,
+.state-chips .var-chip {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.var-chip .vv {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .var-chip.changed {
@@ -2678,6 +2757,16 @@ a {
     height: 40px;
     border-radius: 8px;
     font-size: 13.5px;
+  }
+
+  .grid-board[data-cols="9"] {
+    gap: 3px;
+    padding: 5px;
+  }
+
+  .grid-board[data-cols="9"] .gcell {
+    height: 31px;
+    font-size: 12px;
   }
 
   .meta-chips {

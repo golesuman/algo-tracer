@@ -55,6 +55,19 @@ PROBLEM_IDS = [
     "number-of-islands",
     "coin-change",
     "maximum-depth",
+    "contains-duplicate",
+    "group-anagrams",
+    "top-k-frequent-elements",
+    "valid-sudoku",
+    "encode-and-decode-strings",
+    "longest-consecutive-sequence",
+    "valid-palindrome",
+    "two-sum-ii",
+    "trapping-rain-water",
+    "longest-repeating-character-replacement",
+    "permutation-in-string",
+    "minimum-window-substring",
+    "sliding-window-maximum",
 ]
 
 # Desktop showcase frames for the screenshots (verified against the builders).
@@ -74,6 +87,10 @@ DESKTOP_SHOTS = [
     ("16-heap.png", "kth-largest-element", 11),
     ("17-max-depth.png", "maximum-depth", 10),
     ("18-coin-change.png", "coin-change", 41),
+    ("19-trapping-rain.png", "trapping-rain-water", 32),
+    ("20-min-window.png", "minimum-window-substring", 38),
+    ("21-sudoku.png", "valid-sudoku", 8),
+    ("22-sliding-window-max.png", "sliding-window-maximum", 15),
 ]
 BY_STRUCTURE_SHOT = "14-by-structure.png"
 DARK_SHOT = ("06-desktop-dark.png", "longest-substring", 12)
@@ -574,14 +591,15 @@ class Suite:
             assert info["brandSub"] == "LeetCode patterns, step by step", f"brand subtitle {info['brandSub']!r}"
             assert info["mark"] and info["favicon"] == "favicon.svg", "brand mark / favicon missing"
             assert sorted(set(info["linkIds"])) == sorted(PROBLEM_IDS), f"sidebar problem ids {sorted(set(info['linkIds']))}"
-            assert len(info["linkIds"]) == 21, f"expected 21 topic memberships (some problems sit in two topics), got {len(info['linkIds'])}"
-            assert len(info["groups"]) == 15, f"expected 15 topic groups, got {len(info['groups'])}"
+            assert len(info["linkIds"]) == 37, f"expected 37 topic memberships (some problems sit in two topics), got {len(info['linkIds'])}"
+            assert len(info["groups"]) == 16, f"expected 16 topic groups, got {len(info['groups'])}"
             assert info["groups"][0].startswith("01") and "Hash Map" in info["groups"][0], f"first group heading {info['groups'][0]!r}"
-            assert info["groups"][14].startswith("15") and "Greedy" in info["groups"][14], f"last group heading {info['groups'][14]!r}"
+            assert info["groups"][14].startswith("15") and "Greedy" in info["groups"][14], f"group 15 heading {info['groups'][14]!r}"
+            assert info["groups"][15].startswith("16") and "Design" in info["groups"][15], f"last group heading {info['groups'][15]!r}"
             assert "Two Pointers" in info["groups"][7], f"group names {info['groups']}"
             assert len(info["diffs"]) == len(info["linkIds"]) and set(info["diffs"]) <= {"Easy", "Medium", "Hard"}, f"difficulty chips {info['diffs']}"
             assert info["checksHidden"] is True, "no problem should show a check mark before anything is solved"
-            assert info["progressText"] == "0 of 19 solved", f"progress text {info['progressText']!r}"
+            assert info["progressText"] == "0 of 32 solved", f"progress text {info['progressText']!r}"
             assert info["progressRole"] == "progressbar" and info["progressNow"] == "0", "progressbar ARIA missing"
             assert info["progressMax"] == str(len(PROBLEM_IDS)), f"aria-valuemax is {info['progressMax']!r}, expected {len(PROBLEM_IDS)} (set from PROBLEMS.length)"
             assert info["current"] == "two-sum", f"active sidebar item {info['current']!r}"
@@ -602,7 +620,7 @@ class Suite:
             assert info["resetBtn"], "reset progress button missing"
             assert info["theme"] in ("light", "dark"), f"data-theme {info['theme']!r}"
             assert info["nextPrimary"] is True and info["nextBg"] != info["prevBg"], "Next should be the visually primary step control"
-            return "brand, 15 numbered topic groups (21 memberships), meta chips, progress, sections, footer, primary Next"
+            return "brand, 16 numbered topic groups (37 memberships), meta chips, progress, sections, footer, primary Next"
 
         self.check("shell: brand, numbered sidebar groups, header, sections, footer", shell)
 
@@ -637,8 +655,9 @@ class Suite:
             "Heap",
             "Sort & Sweep",
             "Greedy",
+            "Design",
         ]
-        structure_groups = ["Array", "String", "Hash Table", "Stack", "Linked List", "Matrix", "Tree", "Heap"]
+        structure_groups = ["Array", "String", "Hash Table", "Stack", "Linked List", "Matrix", "Tree", "Heap", "Queue"]
 
         def snapshot():
             return cdp.js(
@@ -693,7 +712,7 @@ class Suite:
             info = snapshot()
             assert info["grouping"] == "topic", f"default grouping is {info['grouping']!r}, expected topic"
             assert info["groups"] == topic_groups, f"topic groups {info['groups']}"
-            assert info["linkCount"] == 21, f"topic memberships: {info['linkCount']}, expected 21"
+            assert info["linkCount"] == 37, f"topic memberships: {info['linkCount']}, expected 37"
             assert sorted(info["uniqueIds"]) == sorted(PROBLEM_IDS), f"topic view unique ids {info['uniqueIds']}"
             assert info["byProblem"].get("3sum") == ["Two Pointers", "Sort & Sweep"], f"3sum topic groups {info['byProblem'].get('3sum')}"
             assert info["byProblem"].get("container-with-most-water") == ["Two Pointers", "Greedy"], "container should sit in two topic groups"
@@ -703,10 +722,10 @@ class Suite:
                 {"grouping": "topic", "pressed": "true"},
                 {"grouping": "structure", "pressed": "false"},
             ], f"switch buttons {info['switchBtns']}"
-            assert info["progressText"] == "0 of 19 solved", f"progress text {info['progressText']!r}"
+            assert info["progressText"] == "0 of 32 solved", f"progress text {info['progressText']!r}"
             assert info["searchLabel"] == "Search problems" and info["searchValue"] == "", "search input missing or not labelled"
             assert info["stored"] in (None, "topic"), f"stored grouping on first load {info['stored']!r}"
-            return "default By topic: 15 numbered groups, 21 memberships, multi-group problems, switch wired, 0 of 19 solved"
+            return "default By topic: 16 numbered groups, 37 memberships, multi-group problems, switch wired, 0 of 32 solved"
 
         self.check("sidebar: defaults to By topic with multi-group membership", setup)
 
@@ -715,7 +734,7 @@ class Suite:
             cdp.wait_js("__tracer.state().grouping === 'structure'", timeout=2, desc="structure grouping")
             info = snapshot()
             assert info["groups"] == structure_groups, f"structure groups {info['groups']}"
-            assert info["linkCount"] == 25, f"structure memberships: {info['linkCount']}, expected 25"
+            assert info["linkCount"] == 52, f"structure memberships: {info['linkCount']}, expected 52"
             assert sorted(info["uniqueIds"]) == sorted(PROBLEM_IDS), f"structure view unique ids {info['uniqueIds']}"
             assert info["byProblem"].get("two-sum") == ["Array", "Hash Table"], f"two-sum structures {info['byProblem'].get('two-sum')}"
             assert info["byProblem"].get("valid-anagram") == ["String", "Hash Table"], f"anagram structures {info['byProblem'].get('valid-anagram')}"
@@ -727,10 +746,10 @@ class Suite:
                 {"grouping": "structure", "pressed": "true"},
             ], f"switch buttons {info['switchBtns']}"
             assert info["stored"] == "structure", f"stored grouping {info['stored']!r}"
-            assert info["progressText"] == "0 of 19 solved", f"progress text {info['progressText']!r}"
-            return "By structure: 8 numbered groups, 25 memberships, multi-membership highlighted, 0 of 19 solved"
+            assert info["progressText"] == "0 of 32 solved", f"progress text {info['progressText']!r}"
+            return "By structure: 9 numbered groups, 52 memberships, multi-membership highlighted, 0 of 32 solved"
 
-        self.check("sidebar: By structure regroups the same 19 problems under 8 structures", to_structure)
+        self.check("sidebar: By structure regroups the same 32 problems under 9 structures", to_structure)
 
         def persists():
             reload_page(cdp)
@@ -738,31 +757,33 @@ class Suite:
             info = snapshot()
             assert info["grouping"] == "structure", f"grouping after reload {info['grouping']!r}"
             assert info["groups"] == structure_groups, f"structure groups after reload {info['groups']}"
-            assert info["linkCount"] == 25, f"memberships after reload {info['linkCount']}"
+            assert info["linkCount"] == 52, f"memberships after reload {info['linkCount']}"
             assert info["stored"] == "structure", f"stored grouping after reload {info['stored']!r}"
             assert info["switchBtns"] == [
                 {"grouping": "topic", "pressed": "false"},
                 {"grouping": "structure", "pressed": "true"},
             ], f"switch buttons after reload {info['switchBtns']}"
-            assert info["progressText"] == "0 of 19 solved", f"progress text after reload {info['progressText']!r}"
-            return "By structure survives a reload: 8 groups, pressed state and localStorage intact, 0 of 19 solved"
+            assert info["progressText"] == "0 of 32 solved", f"progress text after reload {info['progressText']!r}"
+            return "By structure survives a reload: 9 groups, pressed state and localStorage intact, 0 of 32 solved"
 
         self.check("sidebar: grouping choice persists across reload", persists)
 
         def search_structure():
             set_search("heap")
             info = snapshot()
-            # kth-largest sits under Array and Heap, so both groups stay visible.
-            assert info["visibleGroups"] == ["Array", "Heap"], f"heap search groups {info['visibleGroups']}"
-            assert info["visibleIds"] == ["kth-largest-element"], f"heap search ids {info['visibleIds']}"
-            assert info["visibleLinkCount"] == 2 and info["emptyHidden"] is True, f"heap search visible links {info['visibleLinkCount']}"
+            # kth-largest is Array + Heap; top-k is Array + Hash Table + Heap;
+            # sliding-window-maximum is Array + Heap + Queue + Stack.
+            assert info["visibleGroups"] == ["Array", "Hash Table", "Stack", "Heap", "Queue"], f"heap search groups {info['visibleGroups']}"
+            assert sorted(info["visibleIds"]) == ["kth-largest-element", "sliding-window-maximum", "top-k-frequent-elements"], f"heap search ids {info['visibleIds']}"
+            assert info["visibleLinkCount"] == 9 and info["emptyHidden"] is True, f"heap search visible links {info['visibleLinkCount']}"
             set_search("stack")
             info = snapshot()
-            # valid-parentheses is String + Stack, daily-temperatures is Array + Stack.
-            assert info["visibleGroups"] == ["Array", "String", "Stack"], f"stack search groups (structure view) {info['visibleGroups']}"
-            assert sorted(info["visibleIds"]) == ["daily-temperatures", "valid-parentheses"], f"stack search ids {info['visibleIds']}"
-            assert info["visibleLinkCount"] == 4, f"stack search visible links {info['visibleLinkCount']}"
-            return "structure view: 'heap' leaves Array+Heap (kth-largest only); 'stack' leaves Array/String/Stack with valid-parentheses + daily-temperatures"
+            # valid-parentheses is String + Stack, daily-temperatures is Array + Stack,
+            # sliding-window-maximum is Array + Heap + Queue + Stack.
+            assert info["visibleGroups"] == ["Array", "String", "Stack", "Heap", "Queue"], f"stack search groups (structure view) {info['visibleGroups']}"
+            assert sorted(info["visibleIds"]) == ["daily-temperatures", "sliding-window-maximum", "valid-parentheses"], f"stack search ids {info['visibleIds']}"
+            assert info["visibleLinkCount"] == 8, f"stack search visible links {info['visibleLinkCount']}"
+            return "structure view: 'heap' leaves Array/Hash Table/Stack/Heap/Queue (3 problems); 'stack' leaves Array/String/Stack/Heap/Queue (3 problems)"
 
         self.check("search: 'heap' and 'stack' filter the structure view exactly", search_structure)
 
@@ -771,12 +792,16 @@ class Suite:
             cdp.wait_js("__tracer.state().grouping === 'topic'", timeout=2, desc="back to topic")
             set_search("stack")
             info = snapshot()
-            assert info["visibleGroups"] == ["Stack", "Monotonic Stack"], f"stack search groups (topic view) {info['visibleGroups']}"
-            assert sorted(info["visibleIds"]) == ["daily-temperatures", "valid-parentheses"], f"stack search ids (topic view) {info['visibleIds']}"
-            assert info["visibleLinkCount"] == 2, f"stack search visible links {info['visibleLinkCount']}"
+            assert info["visibleGroups"] == ["Stack", "Monotonic Stack", "Sliding Window"], f"stack search groups (topic view) {info['visibleGroups']}"
+            assert sorted(info["visibleIds"]) == ["daily-temperatures", "sliding-window-maximum", "valid-parentheses"], f"stack search ids (topic view) {info['visibleIds']}"
+            assert info["visibleLinkCount"] == 4, f"stack search visible links {info['visibleLinkCount']}"
             set_search("heap")
             info = snapshot()
-            assert info["visibleGroups"] == ["Heap"] and info["visibleIds"] == ["kth-largest-element"], f"heap search (topic view) {info}"
+            # kth-largest + top-k sit under Heap; sliding-window-maximum matches its "heap" tag
+            # and is shown under both of its topic groups.
+            assert info["visibleGroups"] == ["Monotonic Stack", "Sliding Window", "Heap"], f"heap search groups (topic view) {info['visibleGroups']}"
+            assert sorted(info["visibleIds"]) == ["kth-largest-element", "sliding-window-maximum", "top-k-frequent-elements"], f"heap search ids (topic view) {info['visibleIds']}"
+            assert info["visibleLinkCount"] == 4, f"heap search links (topic view) {info['visibleLinkCount']}"
             set_search("739")
             info = snapshot()
             assert info["visibleIds"] == ["daily-temperatures"], f"LC search 739 -> {info['visibleIds']}"
@@ -789,9 +814,9 @@ class Suite:
             assert info["emptyHidden"] is False and "No problems match" in info["emptyText"], f"empty state {info['emptyHidden']} / {info['emptyText']!r}"
             set_search("")
             info = snapshot()
-            assert info["visibleLinkCount"] == 21 and len(info["visibleGroups"]) == 15 and info["emptyHidden"] is True, f"clearing search restored {info['visibleLinkCount']} links"
+            assert info["visibleLinkCount"] == 37 and len(info["visibleGroups"]) == 16 and info["emptyHidden"] is True, f"clearing search restored {info['visibleLinkCount']} links"
             assert info["stored"] == "topic", f"stored grouping after switching back {info['stored']!r}"
-            return "topic view: stack spans Stack + Monotonic Stack; LC/title searches, empty state and clear all work"
+            return "topic view: stack spans Stack + Monotonic Stack + Sliding Window; LC/title searches, empty state and clear all work"
 
         self.check("search: topic view multi-group hits, LC/title search, empty state, clear", search_topic)
 
@@ -1207,10 +1232,10 @@ class Suite:
             assert info["pressed"] == "true", "button aria-pressed should be true"
             assert info["checkHidden"] is False and info["solvedClass"] is True, "sidebar check mark not shown for two-sum"
             assert info["solvedCount"] == 1, f"{info['solvedCount']} items marked solved"
-            assert info["progressText"] == "1 of 19 solved" and info["progressNow"] == "1", f"progress {info['progressText']!r} / {info['progressNow']!r}"
+            assert info["progressText"] == "1 of 32 solved" and info["progressNow"] == "1", f"progress {info['progressText']!r} / {info['progressNow']!r}"
             assert info["stored"]["solved"] == ["two-sum"], f"stored solved = {info['stored'].get('solved')}"
             assert info["stored"]["last"] == {"id": "two-sum", "frame": 1}, f"stored last = {info['stored'].get('last')}"
-            return "Mark solved flips aria-pressed, shows the sidebar check, bumps 1 of 19 and writes localStorage"
+            return "Mark solved flips aria-pressed, shows the sidebar check, bumps 1 of 32 and writes localStorage"
 
         self.check("progress: Mark solved updates the sidebar and localStorage", mark)
 
@@ -1230,9 +1255,9 @@ class Suite:
             )
             assert info["pressed"] == "true", "solved state lost after reload"
             assert info["checkHidden"] is False, "sidebar check lost after reload"
-            assert info["progressText"] == "1 of 19 solved", f"progress after reload {info['progressText']!r}"
+            assert info["progressText"] == "1 of 32 solved", f"progress after reload {info['progressText']!r}"
             assert info["cur"] == "page", "active item lost after reload"
-            return "after reload the button, check mark and 1 of 19 counter are still there"
+            return "after reload the button, check mark and 1 of 32 counter are still there"
 
         self.check("progress: solved state survives a reload", persists)
 
@@ -1247,7 +1272,7 @@ class Suite:
                 })"""
             )
             assert info["pressed"] == "false" and info["checkHidden"] is True, "toggle off failed"
-            assert info["progressText"] == "0 of 19 solved" and info["stored"] == [], f"after toggle off: {info}"
+            assert info["progressText"] == "0 of 32 solved" and info["stored"] == [], f"after toggle off: {info}"
             click(cdp, '[data-act="solved"]')
             cdp.wait_js("document.querySelector('[data-act=\"solved\"]').getAttribute('aria-pressed') === 'true'", timeout=2)
             return "toggling off clears the check and the count; toggling on restores them"
@@ -1280,7 +1305,7 @@ class Suite:
                 })"""
             )
             assert info["pressed"] == "false" and info["checkHidden"] is True, "reset did not clear the button/check"
-            assert info["progressText"] == "0 of 19 solved", f"progress after reset {info['progressText']!r}"
+            assert info["progressText"] == "0 of 32 solved", f"progress after reset {info['progressText']!r}"
             assert info["stored"]["solved"] == [] and info["stored"]["last"] is None, f"stored after reset {info['stored']}"
             assert info["theme"] in ("light", "dark"), "reset should not touch the theme"
             return "Reset progress asks for confirmation, then clears solved + last position"
@@ -1526,7 +1551,7 @@ class Suite:
             shot_groups = cdp.js(
                 "Array.from(document.querySelectorAll('#sideNav .side-group .group-name')).map((g) => g.textContent)"
             )
-            assert shot_groups == ["Array", "String", "Hash Table", "Stack", "Linked List", "Matrix", "Tree", "Heap"], f"by-structure shot groups {shot_groups}"
+            assert shot_groups == ["Array", "String", "Hash Table", "Stack", "Linked List", "Matrix", "Tree", "Heap", "Queue"], f"by-structure shot groups {shot_groups}"
             capture(BY_STRUCTURE_SHOT, 1440, 900)
             click(cdp, '#groupSwitch [data-grouping="topic"]')
             cdp.wait_js("__tracer.state().grouping === 'topic'", timeout=2, desc="topic grouping restored")

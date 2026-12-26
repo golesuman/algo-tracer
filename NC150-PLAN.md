@@ -3,7 +3,7 @@
 This is the canonical manifest for expanding Algo Tracer from its current set of traced problems to the complete **NeetCode 150**. It is the single source of truth for what is built, what is in flight, and what is still to come. Every problem below carries a status mark; every section carries a progress count; the batches define who builds what, and in what order.
 
 - **Source:** the ["NeetCode 150"](https://neetcode.io/practice) list on neetcode.io — the current 18-section list, 150 problems. Section order and problem selection below follow that list exactly: sections are not re-ordered and no variants are swapped in.
-- **Current state:** 19 of 150 traced · 131 planned across 12 build batches (A–L).
+- **Current state:** 32 of 150 traced · 118 planned across 11 remaining build batches (B–L).
 
 **Legend**
 
@@ -13,11 +13,11 @@ This is the canonical manifest for expanding Algo Tracer from its current set of
 
 ## Build batches
 
-The 131 untraced problems are split into 12 batches, sequenced along the NeetCode section order. Each batch owns every problem line marked with its letter in the checklist below — the letter on the ⬜ is the contract.
+The 118 untraced problems are split into 11 remaining batches (B–L), sequenced along the NeetCode section order. Each batch owns every problem line marked with its letter in the checklist below — the letter on the ⬜ is the contract.
 
 | Batch | NC sections covered | New problems | Status |
 |:-----:|---------------------|-------------:|--------|
-| A | 1–3 · Arrays & Hashing, Two Pointers, Sliding Window | 13 | queued — starts after the current round lands |
+| A | 1–3 · Arrays & Hashing, Two Pointers, Sliding Window | 13 | ✅ done — all 13 traced |
 | B | 4–5 · Stack, Binary Search | 11 | planned |
 | C | 6 · Linked List | 9 | planned |
 | D | 7 · Trees | 14 | planned |
@@ -30,7 +30,7 @@ The 131 untraced problems are split into 12 batches, sequenced along the NeetCod
 | K | 15–16 · Greedy, Intervals | 12 | planned |
 | L | 17–18 · Math & Geometry, Bit Manipulation | 15 | planned |
 
-**Totals:** 131 new problems across 12 batches, on top of the 19 already traced = **150**.
+**Totals:** 118 new problems across the 11 remaining batches, on top of the 32 already traced = **150**.
 
 ## The 150-problem checklist
 
@@ -38,38 +38,38 @@ One line per problem, in the format: status · LC number · slug · Title · dif
 
 ### 1. Arrays & Hashing
 
-**3/9 traced**
+**9/9 traced**
 
-- ⬜A 217 · contains-duplicate · Contains Duplicate · Easy
+- ✅ 217 · contains-duplicate · Contains Duplicate · Easy
 - ✅ 242 · valid-anagram · Valid Anagram · Easy
 - ✅ 1 · two-sum · Two Sum · Easy
-- ⬜A 49 · group-anagrams · Group Anagrams · Medium
-- ⬜A 347 · top-k-frequent-elements · Top K Frequent Elements · Medium
+- ✅ 49 · group-anagrams · Group Anagrams · Medium
+- ✅ 347 · top-k-frequent-elements · Top K Frequent Elements · Medium
 - ✅ 238 · product-of-array-except-self · Product of Array Except Self · Medium
-- ⬜A 36 · valid-sudoku · Valid Sudoku · Medium
-- ⬜A 271 · encode-and-decode-strings · Encode and Decode Strings · Medium · premium
-- ⬜A 128 · longest-consecutive-sequence · Longest Consecutive Sequence · Medium
+- ✅ 36 · valid-sudoku · Valid Sudoku · Medium
+- ✅ 271 · encode-and-decode-strings · Encode and Decode Strings · Medium · premium
+- ✅ 128 · longest-consecutive-sequence · Longest Consecutive Sequence · Medium
 
 ### 2. Two Pointers
 
-**2/5 traced**
+**5/5 traced**
 
-- ⬜A 125 · valid-palindrome · Valid Palindrome · Easy
-- ⬜A 167 · two-sum-ii-input-array-is-sorted · Two Sum II Input Array Is Sorted · Medium
+- ✅ 125 · valid-palindrome · Valid Palindrome · Easy
+- ✅ 167 · two-sum-ii-input-array-is-sorted · Two Sum II Input Array Is Sorted · Medium
 - ✅ 15 · 3sum · 3Sum · Medium
 - ✅ 11 · container-with-most-water · Container With Most Water · Medium
-- ⬜A 42 · trapping-rain-water · Trapping Rain Water · Hard
+- ✅ 42 · trapping-rain-water · Trapping Rain Water · Hard
 
 ### 3. Sliding Window
 
-**2/6 traced**
+**6/6 traced**
 
 - ✅ 121 · best-time-to-buy-and-sell-stock · Best Time to Buy and Sell Stock · Easy
 - ✅ 3 · longest-substring-without-repeating-characters · Longest Substring Without Repeating Characters · Medium
-- ⬜A 424 · longest-repeating-character-replacement · Longest Repeating Character Replacement · Medium
-- ⬜A 567 · permutation-in-string · Permutation in String · Medium
-- ⬜A 76 · minimum-window-substring · Minimum Window Substring · Hard
-- ⬜A 239 · sliding-window-maximum · Sliding Window Maximum · Hard
+- ✅ 424 · longest-repeating-character-replacement · Longest Repeating Character Replacement · Medium
+- ✅ 567 · permutation-in-string · Permutation in String · Medium
+- ✅ 76 · minimum-window-substring · Minimum Window Substring · Hard
+- ✅ 239 · sliding-window-maximum · Sliding Window Maximum · Hard
 
 ### 4. Stack
 

@@ -1,6 +1,6 @@
 # Algo Tracer
 
-**LeetCode patterns, step by step.** Nineteen classic interview problems, each traced frame by frame: an animated stage shows the data structure changing, the Python line being executed is highlighted beside it, and every step comes with a plain-language narration of the actual values. Every problem carries one or more **topics** (the technique) and **structures** (what it operates on), and the sidebar can group the list by either axis.
+**LeetCode patterns, step by step.** Thirty-two classic interview problems, each traced frame by frame: an animated stage shows the data structure changing, the Python line being executed is highlighted beside it, and every step comes with a plain-language narration of the actual values. Every problem carries one or more **topics** (the technique) and **structures** (what it operates on), and the sidebar can group the list by either axis.
 
 Plain HTML, CSS and vanilla JavaScript ES modules. No build step, no npm dependencies, no network requests at runtime — the whole app is static files.
 
@@ -42,6 +42,19 @@ Open the URL in a current browser (Chrome, Firefox or Safari). That is all — t
 | 17 | Number of Islands | 200 | Medium | Graph Traversal | Matrix | 17 | O(m · n) · O(m · n) |
 | 18 | Coin Change | 322 | Medium | Dynamic Programming | Array | 47 | O(amount · coins) · O(amount) |
 | 19 | Maximum Depth of Binary Tree | 104 | Easy | Recursion & DFS | Tree | 20 | O(n) · O(h) |
+| 20 | Contains Duplicate | 217 | Easy | Hash Map | Array, Hash Table | 9 | O(n) · O(n) |
+| 21 | Group Anagrams | 49 | Medium | Hash Map, Sort & Sweep | Array, Hash Table, String | 23 | O(n · k log k) · O(n · k) |
+| 22 | Top K Frequent Elements | 347 | Medium | Heap | Array, Hash Table, Heap | 21 | O(n) · O(n) |
+| 23 | Valid Sudoku | 36 | Medium | Hash Map | Matrix, Hash Table | 17 | O(1) · O(1) |
+| 24 | Encode and Decode Strings | 271 | Medium | Design | Array, String | 36 | O(N) · O(N) |
+| 25 | Longest Consecutive Sequence | 128 | Medium | Hash Map | Array, Hash Table | 18 | O(n) · O(n) |
+| 26 | Valid Palindrome | 125 | Easy | Two Pointers | String | 33 | O(n) · O(1) |
+| 27 | Two Sum II - Input Array Is Sorted | 167 | Medium | Two Pointers, Binary Search | Array | 10 | O(n) · O(1) |
+| 28 | Trapping Rain Water | 42 | Hard | Two Pointers | Array | 34 | O(n) · O(1) |
+| 29 | Longest Repeating Character Replacement | 424 | Medium | Sliding Window | String, Hash Table | 19 | O(n) · O(1) |
+| 30 | Permutation in String | 567 | Medium | Sliding Window | String, Hash Table | 13 | O(n + m) · O(1) |
+| 31 | Minimum Window Substring | 76 | Hard | Sliding Window | String, Hash Table | 40 | O(n + m) · O(|t|) |
+| 32 | Sliding Window Maximum | 239 | Hard | Monotonic Stack, Sliding Window | Array, Heap, Queue, Stack | 34 | O(n) · O(k) |
 
 A problem may sit in more than one topic and more than one structure (3Sum is Two Pointers + Sort & Sweep; Number of Islands is Matrix): the sidebar shows it under every matching group for the chosen axis. Every problem page has the player (stage + Python walkthrough + narration bar), header chips for its topics and structures, "The key idea", an approach ladder from brute force to the traced solution, three interview follow-ups, and a "Mark solved" toggle with a "Next problem" link.
 
@@ -54,9 +67,9 @@ A problem may sit in more than one topic and more than one structure (3Sum is Tw
 
 ### Sidebar: grouping, search and progress
 
-- **By topic | By structure** switches the sidebar grouping. The default is *By topic* (15 groups, following the `TOPICS` order); *By structure* shows the same 19 problems under 8 structure groups (`STRUCTURES` order). The choice is saved to `localStorage` (`tracer:grouping`, `"topic"` or `"structure"`) and survives reloads. A problem with several topics or structures appears in each matching group, and every copy carries the same solved check and active highlight.
+- **By topic | By structure** switches the sidebar grouping. The default is *By topic* (16 groups, following the `TOPICS` order); *By structure* shows the same 32 problems under 9 structure groups (`STRUCTURES` order). The choice is saved to `localStorage` (`tracer:grouping`, `"topic"` or `"structure"`) and survives reloads. A problem with several topics or structures appears in each matching group, and every copy carries the same solved check and active highlight.
 - The **search box** filters the sidebar case-insensitively over title, short title, LeetCode number, tags, topics and structures. Non-matching rows and empty groups are hidden, and a "No problems match your search." note appears when nothing matches; clearing the box restores the list.
-- The progress counter reads `N of 19 solved` and counts each problem once regardless of how many groups it appears in.
+- The progress counter reads `N of 32 solved` and counts each problem once regardless of how many groups it appears in.
 
 ### Keyboard shortcuts
 
@@ -151,14 +164,14 @@ Every frame's `views` list is rendered top to bottom by `js/renderers.js`; slots
 | `array` | `{ kind:'array', label?, cells:[{v, state}] }` | states: `idle`, `active`, `good`, `bad`, `window`, `dim`, `skip`; cell text ≤ 3 chars |
 | `pointers` | `{ kind:'pointers', size, items:[{name, index, tone}] }` | `size` columns; must follow the array/linkedlist it points into; max 3 names on one column |
 | `window` | `{ kind:'window', size, l, r, tone }` | highlight from `l` to `r`; `r < l` draws nothing |
-| `stack` | `{ kind:'stack', label?, slots, items:[{v, state}] }` | items bottom → top, drawn top-down; `slots` reserves height |
+| `stack` | `{ kind:'stack', label?, slots, row?, items:[{v, state}] }` | items bottom → top, drawn top-down; `slots` reserves height; `row: true` lays the same cells left → right as a horizontal deque strip (front at the left, back at the right) |
 | `hashmap` | `{ kind:'hashmap', label?, entries:[{k, v, state}] }` | states: `idle`, `active`, `good`, `bad`, `window`; keys unique per frame |
 | `linkedlist` | `{ kind:'linkedlist', nodes:[{v, state}], cycleTo, next?, pointers:[{name, node, tone}] }` | `cycleTo` is `null` or a node index; optional `next` lists each node's successor index (or `null`) and draws rewired links, with backward links as curved arcs below the nodes (mutually exclusive with `cycleTo`); node states `idle`, `active`, `good`; the same element is patched in place as links change |
-| `bars` | `{ kind:'bars', label, min, max, rows:[{start, end, state, label?}], caption, slots }` | interval rows over a number line; states `idle`, `incoming`, `window`, `merged`; `slots` rows reserved |
-| `grid` | `{ kind:'grid', label?, rows, cols, cells:[[{v, state}]], cursorRow? }` | row-major grid (≤ 8×8, cell text ≤ 2 chars); states `idle`, `active`, `good`, `bad`, `visited`, `dim`; `cursorRow` outlines the row currently being scanned |
+| `bars` | `{ kind:'bars', label, min, max, rows:[{start, end, state, label?}], caption, slots }` | interval rows over a number line; states `idle`, `incoming`, `window`, `merged`, `water`; `slots` rows reserved |
+| `grid` | `{ kind:'grid', label?, rows, cols, cells:[[{v, state}]], cursorRow? }` | row-major grid (≤ 9×9, cell text ≤ 2 chars); states `idle`, `active`, `good`, `bad`, `visited`, `dim`; `cursorRow` outlines the row currently being scanned |
 | `tree` | `{ kind:'tree', nodes:[{v, left, right, state}], pointers:[{name, node, tone}] }` | root is `nodes[0]`; `left`/`right` are node indices or `null`; SVG layout with depth shading (depth 0 darkest → 4+ lightest); states `idle`, `active`, `good`, `bad`, `dim`, `window`; ≤ 31 nodes |
 | `heap` | `{ kind:'heap', label?, slots, items:[{v, state}] }` | array-backed complete binary tree (index `i` has children `2i+1`, `2i+2`) with `[index]` labels under every node; `slots` (1–15) reserves dashed placeholder positions; same states as `tree` |
-| `vars` | `{ kind:'vars', items:[{name, value}] }` | shows state chips on stage **and** feeds the code card's State strip; values are strings |
+| `vars` | `{ kind:'vars', items:[{name, value}] }` | shows state chips on stage **and** feeds the code card's State strip; values are strings (≤ 48 chars) |
 | `annotation` | `{ kind:'annotation', text, index, size, tone }` | short pill pinned above column `index` of `size`; empty `text` hides it |
 
 `tone` is one of `accent`, `teal`, `gold`, `neutral`. The stage is `aria-hidden`; the narration and the State strip carry the same facts for assistive tech, and every step is announced in full through a polite live region ("Step 12 of 32: r = 3 reads 'a', …").
@@ -169,7 +182,7 @@ Every frame's `views` list is rendered top to bottom by `js/renderers.js`; slots
 - Each trace has **5–60 frames**; every frame `line` is inside `code`; every `note` is a non-empty string (24–260 chars, no `undefined`/`NaN`), and narration lines are unique inside a trace (so each step reads as its own sentence).
 - **View kinds and order are identical in every frame**; lane views (`array`, `linkedlist`) keep a constant lane size, and `pointers` / `window` / `annotation` use that same size; every frame has exactly one `vars` view. `grid`, `tree`, `heap` and `bars` are full-stage views (they widen the stage, but a lane view in the same frame keeps its own width).
 - **Pointers and variables agree:** when a pointer and a `vars` entry share a name, the pointer sits on the column the variable says (`l`, `r`, `i`, `mid`, …); on a linked list the variable must equal the label of the node the pointer sits on (`slow`, `fast`); on a tree the same rule applies to the node label.
-- **Alternate inputs:** the builders are re-run on the branches the shipped samples never take (no pair, no cycle, leftover openers, the right-sorted binary-search branch, touching intervals, all-negative Kadane, zeros in the product, …) with hand-checked answers; every frame must also be free of leaked `undefined` / `NaN` values anywhere in its views or note. See `ALTERNATES` in the validator (69 cases across the 19 problems).
+- **Alternate inputs:** the builders are re-run on the branches the shipped samples never take (no pair, no cycle, leftover openers, the right-sorted binary-search branch, touching intervals, all-negative Kadane, zeros in the product, …) with hand-checked answers; every frame must also be free of leaked `undefined` / `NaN` values anywhere in its views or note. See `ALTERNATES` in the validator (85 cases across the 32 problems).
 - **Code lines are ≤ 46 characters** and use spaces, not tabs, so they fit the 380 px code card without horizontal scrolling.
 - The last frame is marked `final: true` and carries `answer`; it also shows an `answer` chip whose value equals the expected answer. `expected`, `sample.answer` and the builder's computed answer must all agree.
 - Metadata: unique ids, known difficulty, 1+ known **topics** and **structures**, tags, insight ≥ 80 chars, ladder rungs with time + space complexity, 2–3 follow-ups ending in `?`. The retired single `pattern` field is rejected.
@@ -189,21 +202,21 @@ Every frame's `views` list is rendered top to bottom by `js/renderers.js`; slots
 node tests/validate-data.mjs                 # data + trace validator, no browser needed
 python3 tests/check-snippets.py              # compiles and runs the Python snippets
 python3 tests/smoke.py                       # end-to-end checks in headless Chrome
-python3 tests/smoke.py --shots               # the same, plus 18 PNGs in .qa/shots/
+python3 tests/smoke.py --shots               # the same, plus 22 PNGs in .qa/shots/
 ```
 
-**Validator** (`tests/validate-data.mjs`, Node 18+): imports `js/problems.js`, runs every `buildTrace(sample)` and checks the rules above, including the `grid` / `tree` / `heap` schemas and the linked-list `next` edges. It keeps its own copy of the nineteen expected answers and fails if the builder's computed `answer`, the `expected` field or the displayed chip disagree with it. It then re-runs the full structural check on 69 alternate inputs (`ALTERNATES`) whose answers are hand-checked — this is what catches a builder branch the shipped sample never reaches. Exit code is non-zero with a list of failures.
+**Validator** (`tests/validate-data.mjs`, Node 18+): imports `js/problems.js`, runs every `buildTrace(sample)` and checks the rules above, including the `grid` / `tree` / `heap` schemas and the linked-list `next` edges. It keeps its own copy of the thirty-two expected answers and fails if the builder's computed `answer`, the `expected` field or the displayed chip disagree with it. It then re-runs the full structural check on 85 alternate inputs (`ALTERNATES`) whose answers are hand-checked — this is what catches a builder branch the shipped sample never reaches. Exit code is non-zero with a list of failures.
 
-**Snippet check** (`tests/check-snippets.py`, Python 3 + Node): dumps every problem's `code` array, compiles each snippet with `python3 -m py_compile`, and executes the 18 runnable snippets on their sample inputs plus edge cases, asserting the returned value (84 calls in total). Reverse Linked List and Maximum Depth of Binary Tree run against tiny `ListNode` / `TreeNode` preludes in the execution namespace; Linked List Cycle is compiled only, since its signature takes a `ListNode` the snippet does not define.
+**Snippet check** (`tests/check-snippets.py`, Python 3 + Node): dumps every problem's `code` array, compiles each snippet with `python3 -m py_compile`, and executes the 31 runnable snippets on their sample inputs plus edge cases, asserting the returned value (144 calls in total). Reverse Linked List and Maximum Depth of Binary Tree run against tiny `ListNode` / `TreeNode` preludes in the execution namespace; Linked List Cycle is compiled only, since its signature takes a `ListNode` the snippet does not define.
 
 **Smoke test** (`tests/smoke.py`): Python 3 + the `websockets` package, driving headless Chrome over the DevTools protocol. It serves this folder with `python3 -m http.server`, launches the headless shell at `~/.cache/ms-playwright/chromium_headless_shell-1260/...` (override with `CHROME_BIN`), and checks:
 
-- landing, shell and all-local network; sidebar grouping switcher (By topic: 15 groups / 21 memberships; By structure: 8 groups / 25 memberships; both render all 19 problems, progress reads `N of 19`, and the choice persists across reload); search across title / LC / tags / topics / structures (`heap` and `stack` filter exactly, no-match empty state, clear restores);
-- every frame of every one of the 19 problems via Next clicks (counter, narration, unique notes, active code line, scrubber, URL, no overflow at 1440);
+- landing, shell and all-local network; sidebar grouping switcher (By topic: 16 groups / 37 memberships; By structure: 9 groups / 52 memberships; both render all 32 problems, progress reads `N of 32`, and the choice persists across reload); search across title / LC / tags / topics / structures (`heap` and `stack` filter exactly, no-match empty state, clear restores);
+- every frame of every one of the 32 problems via Next clicks (counter, narration, unique notes, active code line, scrubber, URL, no overflow at 1440);
 - keyboard (`←`/`→`, `Space`, `Home`, `End`, scrubber arrows), speed toggle, stop-at-last-frame, scrubber drag; Next is the visually primary step button;
 - autoplay, reduced-motion behaviour, and the manual-step rule: Next, `→`, Prev, the scrubber and Restart each pause a running autoplay and move exactly one frame (Restart returns to frame 1); deep links, frame clamping, `#/` restore, unknown routes;
 - Mark solved + reload persistence, Reset progress confirmation, theme toggle + reload;
-- mobile 390×844: drawer open/close/Esc/backdrop, no horizontal overflow, legible cells, all 19 problems fitted.
+- mobile 390×844: drawer open/close/Esc/backdrop, no horizontal overflow, legible cells, all 32 problems fitted.
 
 Chrome stops honouring same-document navigations after about 200 per document, and stepping every frame rewrites the URL that many times; the test therefore loads a fresh document every third problem. Chrome, the server and the temporary profile are removed in `finally`.
 
@@ -212,7 +225,7 @@ Chrome stops honouring same-document navigations after about 200 per document, a
 `js/app.js` exposes a tiny, documented object used by the smoke test (and handy in the console):
 
 ```js
-__tracer.ids()          // → ['two-sum', 'longest-substring', …] (all 19, in catalogue order)
+__tracer.ids()          // → ['two-sum', 'longest-substring', …] (all 32, in catalogue order)
 __tracer.state()        // → { view, problemId, frame, total, line, note, playing, speed, solved, last, drawerOpen, grouping, search }
 __tracer.pause()        // pause autoplay
 __tracer.play()         // start autoplay (restarts from step 1 when at the last frame)
@@ -225,8 +238,8 @@ __tracer.setSpeed(0.5 | 1 | 2)
 - Progress is stored per browser in `localStorage`; there is no account or sync.
 - Chrome throttles same-document navigations (~200 per document). Holding `→` for a very long stretch can therefore leave the URL a step behind the animation for a few seconds; playback state itself stays correct.
 - Dimmed and skipped cells are intentionally lower-contrast, and the whole stage is `aria-hidden`; every fact they carry is also in the narration and the State strip. All body-size text pairs were checked for WCAG AA contrast (≥ 4.5:1) in both themes.
-- Long code listings (Search in Rotated Sorted Array, 3Sum) scroll inside the code card; the 47-frame Coin Change trace is the longest walkthrough.
-- The screenshots in `.qa/shots/` cover the 19 problems' stage primitives: `14-by-structure.png` shows the By structure sidebar, `15-islands.png` the grid, `16-heap.png` the heap, `17-max-depth.png` the tree and `18-coin-change.png` the 1-D DP array.
+- Long code listings (Permutation in String, Minimum Window Substring, 3Sum) scroll inside the code card; the 47-frame Coin Change trace is the longest walkthrough.
+- The screenshots in `.qa/shots/` cover the 32 problems' stage primitives: `14-by-structure.png` shows the By structure sidebar, `15-islands.png` the grid, `16-heap.png` the heap, `17-max-depth.png` the tree, `18-coin-change.png` the 1-D DP array, `19-trapping-rain.png` the water bars, `20-min-window.png` the 13-cell sliding window, `21-sudoku.png` the 9×9 grid and `22-sliding-window-max.png` the horizontal deque strip.
 
 ## Originality
 

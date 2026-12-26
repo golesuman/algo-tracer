@@ -26,6 +26,7 @@ export const TOPICS = [
   'Heap',
   'Sort & Sweep',
   'Greedy',
+  'Design',
 ];
 
 export const STRUCTURES = [
@@ -37,6 +38,7 @@ export const STRUCTURES = [
   'Matrix',
   'Tree',
   'Heap',
+  'Queue',
 ];
 
 export const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
@@ -91,6 +93,16 @@ const ptrs = (size, items) => ({
 const win = (size, l, r, tone = 'gold') => ({ kind: 'window', size, l, r, tone });
 
 const stackView = (label, items, slots) => ({ kind: 'stack', label, slots, items });
+
+// A stack view laid out left to right as a deque strip: items[0] is the head,
+// the last item is the tail (the renderer labels both ends).
+const dequeView = (items, slots, label = 'deque') => ({
+  kind: 'stack',
+  label,
+  row: true,
+  slots: Math.max(slots ?? items.length, items.length, 1),
+  items,
+});
 
 const mapView = (label, entries) => ({ kind: 'hashmap', label, entries });
 
@@ -3861,6 +3873,2836 @@ const maximumDepth = {
   ],
 };
 
+/* ================================================================== */
+/* 20. Contains Duplicate — LC 217, Easy, Hash Map                     */
+/* ================================================================== */
+
+const containsDuplicate = {
+  id: 'contains-duplicate',
+  lc: 217,
+  title: 'Contains Duplicate',
+  shortTitle: 'Contains Duplicate',
+  difficulty: 'Easy',
+  topics: ['Hash Map'],
+  structures: ['Array', 'Hash Table'],
+  tags: ['array', 'hash map', 'set', 'duplicates'],
+  statement:
+    'Given a list of numbers, decide whether any value appears at least twice. Return true as soon as one number repeats, and false when every entry is distinct.',
+  sample: {
+    input: { nums: [1, 2, 3, 1] },
+    answer: true,
+    inputText: 'nums = [1,2,3,1]',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(n)', space: 'O(n)' },
+  code: [
+    'def contains_duplicate(nums):',
+    '    seen = set()',
+    '    for x in nums:',
+    '        if x in seen:',
+    '            return True',
+    '        seen.add(x)',
+    '    return False',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const n = nums.length;
+    const frames = [];
+    const seen = [];
+    let shownSeen = [];
+    const states = Array(n).fill('idle');
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, states),
+          ptrs(n, o.i == null ? [] : [{ name: 'i', index: o.i, tone: 'accent' }]),
+          mapView(
+            'seen',
+            shownSeen.map((x) => ({
+              k: String(x),
+              v: '✓',
+              state: (o.mapStates ?? {})[String(x)] ?? 'idle',
+            }))
+          ),
+          varsView({
+            i: o.i == null ? '—' : o.i,
+            x: o.x == null ? '—' : o.x,
+            seen: shownSeen.length ? `{${shownSeen.join(', ')}}` : '{}',
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'seen = set(): nothing has been read yet, so no value has had a chance to repeat.');
+    for (let i = 0; i < n; i++) {
+      const x = nums[i];
+      states[i] = 'active';
+      const hit = seen.includes(x);
+      push(
+        4,
+        hit
+          ? `i = ${i}: x = nums[${i}] = ${x} is already in seen, so ${x} has appeared earlier in the array.`
+          : `i = ${i}: x = nums[${i}] = ${x} is not in seen - this is the first time ${x} shows up.`,
+        { i, x, mapStates: hit ? { [String(x)]: 'bad' } : {} }
+      );
+      if (hit) {
+        for (let j = 0; j < i; j++) if (nums[j] === x) states[j] = 'bad';
+        states[i] = 'bad';
+        push(
+          5,
+          `Return True: nums[${i}] = ${x} repeats the earlier ${x}, so the array contains a duplicate.`,
+          { i, x, mapStates: { [String(x)]: 'bad' }, v: { answer: 'true' }, finalAnswer: true }
+        );
+        return frames;
+      }
+      seen.push(x);
+      shownSeen = seen.slice();
+      states[i] = 'good';
+      push(6, `seen.add(${x}) records ${x} as read; seen now holds {${seen.join(', ')}}.`, {
+        i,
+        x,
+        mapStates: { [String(x)]: 'active' },
+      });
+    }
+    push(7, `The loop ends with ${n} distinct values in seen, so no value repeated: return False.`, {
+      v: { answer: 'false' },
+      finalAnswer: false,
+    });
+    return frames;
+  },
+  insight:
+    'A set answers "have I seen this exact value before?" in average O(1), so one left-to-right pass is enough: check before inserting, and the first value that is already present is the duplicate. The map only ever holds distinct values, which caps its size at n and is why the extra space is O(n).',
+  ladder: [
+    {
+      label: 'Compare every pair',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'Two nested loops test every pair; correct, honest for tiny inputs, and too slow for large arrays.',
+    },
+    {
+      label: 'Sort, then compare neighbours',
+      complexity: 'O(n log n) time · O(1) space',
+      note: 'After sorting, equal values sit next to each other; mutates the input and uses O(1) extra besides the sort.',
+    },
+    {
+      label: 'One pass with a set',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Trade O(n) memory for a single scan and an early exit at the first repeat; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'How would you solve it with O(1) extra space if you may not sort?',
+      a: 'There is no general O(n) answer for arbitrary integers without extra memory; sorting in place gives O(n log n) time and O(1) extra space. If the values are bounded to 1..n, a cyclic-placement scan can also mark seen values in place.',
+    },
+    {
+      q: 'What changes if the numbers arrive as a stream?',
+      a: 'The same set works online: each arriving value is checked and inserted, and you answer true the moment a repeat appears. The price is that the set keeps every distinct value forever unless the stream promises a bounded value range.',
+    },
+    {
+      q: 'How would you check whether any value appears at least k times?',
+      a: 'Keep a count per value instead of a set. Increment the count for each incoming value and return true when any count reaches k; the map then stores counts, so it is the same one-pass shape with one extra addition.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 21. Group Anagrams — LC 49, Medium, Hash Map + Sort & Sweep         */
+/* ================================================================== */
+
+const groupAnagrams = {
+  id: 'group-anagrams',
+  lc: 49,
+  title: 'Group Anagrams',
+  shortTitle: 'Group Anagrams',
+  difficulty: 'Medium',
+  topics: ['Hash Map', 'Sort & Sweep'],
+  structures: ['Array', 'Hash Table', 'String'],
+  tags: ['array', 'string', 'hash map', 'anagram', 'grouping'],
+  statement:
+    'Given a list of words, bundle together the ones that are anagrams of each other - same letters with the same counts - and return the groups in any order.',
+  sample: {
+    input: { strs: ['eat', 'tea', 'tan', 'ate', 'nat', 'bat'] },
+    answer: [
+      ['eat', 'tea', 'ate'],
+      ['tan', 'nat'],
+      ['bat'],
+    ],
+    inputText: 'strs = ["eat","tea","tan","ate","nat","bat"]',
+    answerText: '[["eat","tea","ate"],["tan","nat"],["bat"]]',
+  },
+  expected: [
+    ['eat', 'tea', 'ate'],
+    ['tan', 'nat'],
+    ['bat'],
+  ],
+  complexity: { time: 'O(n · k log k)', space: 'O(n · k)' },
+  code: [
+    'def group_anagrams(strs):',
+    '    groups = {}',
+    '    for s in strs:',
+    "        key = ''.join(sorted(s))",
+    '        if key not in groups:',
+    '            groups[key] = []',
+    '        groups[key].append(s)',
+    '    return list(groups.values())',
+  ],
+  buildTrace(sample) {
+    const strs = sample.input.strs.map((s) => String(s));
+    const n = strs.length;
+    const frames = [];
+    const groups = {};
+    const order = [];
+    const states = Array(n).fill('idle');
+
+    const entries = (stateFor = {}) =>
+      order.map((k) => ({
+        k,
+        v: groups[k].join(' '),
+        state: stateFor[k] || 'idle',
+      }));
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('strs', strs, states),
+          ptrs(n, o.i == null ? [] : [{ name: 'i', index: o.i, tone: 'accent' }]),
+          annot(o.annot ?? '', o.annotAt ?? 0, n, 'gold'),
+          mapView('groups', o.entries ?? entries()),
+          varsView({
+            i: o.i == null ? '—' : o.i,
+            s: o.s ?? '—',
+            key: o.key ?? '—',
+            groups: order.length,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'groups = {}: no words have been filed yet. Each group is keyed by the letters of its words sorted into alphabetical order.');
+    for (let i = 0; i < n; i++) {
+      const s = strs[i];
+      const key = Array.from(s).sort().join('');
+      states[i] = 'active';
+      push(4, `i = ${i}: sort the letters of "${s}" to get key = "${key}"; anagrams always produce the same key.`, {
+        i,
+        s,
+        key,
+        annot: `key = ${key}`,
+        annotAt: i,
+        entries: entries(),
+      });
+      const exists = Object.prototype.hasOwnProperty.call(groups, key);
+      push(
+        5,
+        exists
+          ? `key "${key}" is already in groups (it holds ${groups[key].join(', ')}), so reuse that list.`
+          : `key "${key}" is not in groups yet, so this word starts a brand-new group.`,
+        {
+          i,
+          s,
+          key,
+          annot: `key = ${key}`,
+          annotAt: i,
+          entries: entries(exists ? { [key]: 'active' } : {}),
+        }
+      );
+      if (!exists) {
+        groups[key] = [];
+        order.push(key);
+        push(6, `Create an empty list for this key: groups["${key}"] = [].`, {
+          i,
+          s,
+          key,
+          annot: `key = ${key}`,
+          annotAt: i,
+          entries: entries({ [key]: 'active' }),
+        });
+      }
+      groups[key].push(s);
+      states[i] = 'good';
+      push(7, `groups["${key}"].append("${s}") files "${s}" with its anagrams; that group now holds ${groups[key].length} word${groups[key].length === 1 ? '' : 's'}.`, {
+        i,
+        s,
+        key,
+        annot: `key = ${key}`,
+        annotAt: i,
+        entries: entries({ [key]: 'good' }),
+      });
+    }
+
+    const answer = order.map((k) => groups[k].slice());
+    for (let i = 0; i < n; i++) states[i] = 'good';
+    push(8, `Return list(groups.values()): the ${n} words collapsed into ${order.length} groups, one per distinct sorted-letter key.`, {
+      annot: '',
+      annotAt: 0,
+      entries: entries(order.reduce((m, k) => ((m[k] = 'good'), m), {})),
+      v: { i: '—', s: '—', key: '—', answer: JSON.stringify(answer) },
+      finalAnswer: answer,
+    });
+    return frames;
+  },
+  insight:
+    'Two words are anagrams exactly when their letters sorted into alphabetical order are identical, so that sorted string is a canonical key. Hashing each word to its key and appending the word to the matching list groups everything in one pass; the order of groups and the order inside each group follow first appearance and are irrelevant to the answer.',
+  ladder: [
+    {
+      label: 'Compare every pair of words',
+      complexity: 'O(n² · k log k) time · O(n · k) space',
+      note: 'Sort each word once and compare fingerprints pairwise to build groups; needlessly quadratic when n grows.',
+    },
+    {
+      label: 'Key by a 26-letter count tuple',
+      complexity: 'O(n · k) time · O(n · k) space',
+      note: 'Build a fixed 26-slot count signature per word instead of sorting it; faster on long words, same hashing idea.',
+    },
+    {
+      label: 'Sort each word into a dictionary key',
+      complexity: 'O(n · k log k) time · O(n · k) space',
+      note: 'The sorted string is the key and a list of words is the value; short, clear, and the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is the sorted string a safe key for anagrams?',
+      a: 'Sorting discards the original order and keeps only the multiset of letters, so two words map to the same sorted string exactly when one is a rearrangement of the other. Equal keys therefore mean equal letter counts, which is the definition of an anagram.',
+    },
+    {
+      q: 'What if the alphabet is huge, or the words are very long?',
+      a: 'Use a count signature keyed by the characters that actually occur (a sorted tuple of (character, count) pairs) or a canonical 26-letter counts tuple. That avoids sorting the whole word and still gives equal keys only for anagrams.',
+    },
+    {
+      q: 'How would you keep the output order deterministic?',
+      a: 'Python dictionaries preserve insertion order, so groups appear in the order their first word arrived and words appear in input order. If the judge wants groups sorted, sort the final list of lists by their first word; the grouping itself is unchanged.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 22. Top K Frequent Elements — LC 347, Medium, Heap / Buckets        */
+/* ================================================================== */
+
+const topKFrequent = {
+  id: 'top-k-frequent-elements',
+  lc: 347,
+  title: 'Top K Frequent Elements',
+  shortTitle: 'Top K Frequent',
+  difficulty: 'Medium',
+  topics: ['Heap'],
+  structures: ['Array', 'Hash Table', 'Heap'],
+  tags: ['array', 'hash map', 'heap', 'bucket sort', 'frequency'],
+  statement:
+    'Given a list of numbers and an integer k, return the k values that occur most often, in any order. The tests guarantee that the answer is unique, though ties may be returned in any order.',
+  sample: {
+    input: { nums: [1, 1, 1, 2, 2, 3], k: 2 },
+    answer: [1, 2],
+    inputText: 'nums = [1,1,1,2,2,3], k = 2',
+    answerText: '[1, 2]',
+  },
+  expected: [1, 2],
+  complexity: { time: 'O(n)', space: 'O(n)' },
+  code: [
+    'def top_k_frequent(nums, k):',
+    '    count = {}',
+    '    for x in nums:',
+    '        count[x] = count.get(x, 0) + 1',
+    '    n = len(nums)',
+    '    buckets = [[] for _ in range(n + 1)]',
+    '    for x, c in count.items():',
+    '        buckets[c].append(x)',
+    '    out = []',
+    '    for c in range(n, 0, -1):',
+    '        for x in buckets[c]:',
+    '            out.append(x)',
+    '            if len(out) == k:',
+    '                return out',
+    '    return out',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const k = sample.input.k;
+    const n = nums.length;
+    const frames = [];
+    const count = {};
+    const countOrder = [];
+    const buckets = Array.from({ length: n + 1 }, () => []);
+    const out = [];
+    const states = Array(n).fill('idle');
+    const outCells = (o = {}) =>
+      Array.from({ length: n }, (_, idx) => ({
+        v: idx < out.length ? out[idx] : '·',
+        state: idx < out.length ? (o.outState ?? 'good') : 'dim',
+      }));
+    const mapEntries = (activeX = null) =>
+      countOrder.map((x) => ({
+        k: String(x),
+        v: count[x],
+        state: activeX !== null && String(x) === String(activeX) ? 'active' : 'idle',
+      }));
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, states),
+          arr(
+            'out',
+            outCells(o).map((c) => c.v),
+            outCells(o).map((c) => c.state)
+          ),
+          ptrs(n, o.i == null ? [] : [{ name: 'i', index: o.i, tone: 'accent' }]),
+          mapView('count', mapEntries(o.activeX ?? null)),
+          varsView({
+            i: o.i == null ? '—' : o.i,
+            x: o.x == null ? '—' : o.x,
+            k,
+            out: `[${out.join(', ')}]`,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'count = {}: no value has been tallied yet; the first pass will count how often each number occurs.');
+    for (let i = 0; i < n; i++) {
+      const x = nums[i];
+      states[i] = 'active';
+      const before = count[x] ?? 0;
+      if (before === 0) countOrder.push(x);
+      count[x] = before + 1;
+      states[i] = 'good';
+      push(4, `i = ${i}: x = nums[${i}] = ${x}; count[${x}] = ${before} + 1 = ${count[x]}.`, {
+        i,
+        x,
+        activeX: x,
+      });
+    }
+
+    push(5, `n = len(nums) = ${n}: no value can occur more than ${n} times, so ${n + 1} buckets cover every possible frequency.`, {
+      x: '—',
+    });
+    push(6, `Create buckets = [[], ..., []] (${n + 1} lists): buckets[c] will hold the values seen exactly c times.`, {
+      x: '—',
+    });
+
+    for (const x of countOrder) {
+      const c = count[x];
+      buckets[c].push(x);
+      push(8, `x = ${x} appears c = ${c} time${c === 1 ? '' : 's'}, so buckets[${c}] becomes [${buckets[c].join(', ')}].`, {
+        x,
+        activeX: x,
+      });
+    }
+
+    push(9, 'out = []: walking frequencies from high to low will fill the result with the most frequent values first.', {
+      x: '—',
+    });
+
+    for (let c = n; c >= 1; c--) {
+      if (buckets[c].length === 0) {
+        push(10, `c = ${c}: buckets[${c}] is empty, so no value occurs exactly ${c} time${c === 1 ? '' : 's'}; move on.`, { x: '—' });
+        continue;
+      }
+      push(11, `c = ${c}: buckets[${c}] = [${buckets[c].join(', ')}] is non-empty, so these values are the next most frequent.`, {
+        x: '—',
+      });
+      for (const x of buckets[c]) {
+        out.push(x);
+        const done = out.length === k;
+        push(
+          12,
+          done
+            ? `out.append(${x}) makes out = [${out.join(', ')}]; its length is now ${out.length} = k.`
+            : `out.append(${x}) makes out = [${out.join(', ')}]; length ${out.length} is still below k = ${k}.`,
+          { x, activeX: x }
+        );
+        if (done) {
+          push(14, `len(out) = ${k} = k, so return out = [${out.join(', ')}]: the ${k} most frequent values.`, {
+            x: '—',
+            activeX: x,
+            v: { answer: `[${out.join(', ')}]` },
+            finalAnswer: out.slice(),
+          });
+          return frames;
+        }
+      }
+    }
+    push(15, `The frequency walk is over and out has ${out.length} value${out.length === 1 ? '' : 's'}: return [${out.join(', ')}].`, {
+      x: '—',
+      v: { answer: `[${out.join(', ')}]` },
+      finalAnswer: out.slice(),
+    });
+    return frames;
+  },
+  insight:
+    'Counting values in a hash map is the easy half. The trick is that a value seen c times has a small integer label c between 1 and n, so instead of sorting the counts you can place each value into bucket c; walking the buckets from n down to 1 then yields values in decreasing frequency order, and you stop as soon as k values are collected. That is O(n) time and O(n) space with no log factor.',
+  ladder: [
+    {
+      label: 'Sort distinct values by count',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Count first, then sort the (value, count) pairs and take the first k; simple, but the sort dominates.',
+    },
+    {
+      label: 'Min-heap of size k',
+      complexity: 'O(n log k) time · O(n) space',
+      note: 'Keep the k highest counts in a heap while scanning the map; the classic choice when n is huge or the data streams.',
+    },
+    {
+      label: 'Bucket by frequency',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Counts are bounded by n, so buckets indexed by count replace the sort entirely; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is bucket sort valid when the frequencies are unbounded?',
+      a: 'They are not unbounded: a value can occur at most len(nums) times, so every count falls in 1..n. Buckets indexed by that count therefore cover all frequencies, and scanning them from n down to 1 needs no comparison sort.',
+    },
+    {
+      q: 'When would you prefer the heap instead of the buckets?',
+      a: 'When the data arrives as a stream or n is so large that an array of n + 1 lists is wasteful, or when k is tiny relative to the number of distinct values. A min-heap of size k uses O(k) extra space and O(n log k) time, and works online.',
+    },
+    {
+      q: 'How do you break ties when two values have the same frequency?',
+      a: 'The problem usually promises a unique answer. If not, any order among tied values is accepted; if a specific tie-break is required (for example the smaller value first), sort each bucket before collecting or use a heap keyed by (count, -value).',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 23. Valid Sudoku — LC 36, Medium, Hash Map                          */
+/* ================================================================== */
+
+const SUDOKU_SAMPLE = [
+  '53..7....',
+  '6..195...',
+  '.98....6.',
+  '8...6...3',
+  '4..8.3..1',
+  '7...2...6',
+  '.6....28.',
+  '...419..5',
+  '....8..79',
+];
+
+const validSudoku = {
+  id: 'valid-sudoku',
+  lc: 36,
+  title: 'Valid Sudoku',
+  shortTitle: 'Valid Sudoku',
+  difficulty: 'Medium',
+  topics: ['Hash Map'],
+  structures: ['Matrix', 'Hash Table'],
+  tags: ['matrix', 'grid', 'hash map', 'sudoku', 'set'],
+  statement:
+    'A 9x9 Sudoku board is partially filled with digits 1-9 and "." for empty cells. Decide whether the filled cells already break any rule: no digit may repeat in a row, a column, or a 3x3 box.',
+  sample: {
+    input: { board: SUDOKU_SAMPLE },
+    answer: true,
+    inputText: 'board = 9x9 grid ("." = empty)',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(1)', space: 'O(1)' },
+  code: [
+    'def is_valid_sudoku(board):',
+    '    seen = set()',
+    '    for r in range(9):',
+    '        for c in range(9):',
+    '            v = board[r][c]',
+    '            if v == ".":',
+    '                continue',
+    '            b = (r // 3) * 3 + c // 3',
+    '            keys = [f"r{r}{v}", f"c{c}{v}",',
+    '                    f"b{b}{v}"]',
+    '            for k in keys:',
+    '                if k in seen:',
+    '                    return False',
+    '                seen.add(k)',
+    '    return True',
+  ],
+  buildTrace(sample) {
+    const board = sample.input.board.map((row) => (Array.isArray(row) ? row.join('') : String(row)));
+    const frames = [];
+    const seen = new Set();
+    let filled = 0;
+    let skipped = 0;
+    let shownNonEmpty = 0;
+    let shownDot = false;
+
+    const inUnit = (unit, r, c) => {
+      if (!unit) return false;
+      if (unit.type === 'row') return r === unit.index;
+      if (unit.type === 'col') return c === unit.index;
+      return Math.floor(r / 3) === Math.floor(unit.index / 3) && Math.floor(c / 3) === Math.floor(unit.index % 3);
+    };
+    const unitWord = (kind) => (kind === 'r' ? 'row' : kind === 'c' ? 'column' : 'box');
+    const cells = (o = {}) => {
+      const out = [];
+      for (let r = 0; r < 9; r++) {
+        const row = [];
+        for (let c = 0; c < 9; c++) {
+          const v = board[r][c];
+          let state = v === '.' ? 'dim' : 'idle';
+          if (o.conflict && o.conflict.some(([rr, cc]) => rr === r && cc === c)) state = 'bad';
+          else if (o.active && o.active[0] === r && o.active[1] === c) state = 'active';
+          else if (inUnit(o.unit, r, c) && v !== '.') state = 'visited';
+          else if (o.done && v !== '.') state = 'good';
+          row.push({ v, state });
+        }
+        out.push(row);
+      }
+      return out;
+    };
+    const unitEntries = (r, c, b, v, st) => [
+      { k: `row ${r}`, v, state: st.row || 'idle' },
+      { k: `col ${c}`, v, state: st.col || 'idle' },
+      { k: `box ${b}`, v, state: st.box || 'idle' },
+    ];
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          gridView('board', cells(o), o.cursorRow ?? null),
+          mapView('seen keys', o.map ?? []),
+          varsView({
+            r: o.active ? o.active[0] : '—',
+            c: o.active ? o.active[1] : '—',
+            v: o.v ?? '—',
+            box: o.box ?? '—',
+            keys: o.keys ?? '—',
+            answer: '—',
+            ...(o.vars ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'seen = set(): no key is stored yet. Every filled cell will add one key for its row, one for its column and one for its 3x3 box.', {});
+    push(3, 'Start the row-major scan at r = 0, c = 0; cells that hold "." are empty and will be skipped.', { cursorRow: 0 });
+
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        const v = board[r][c];
+        if (v === '.') {
+          skipped += 1;
+          if (!shownDot && shownNonEmpty >= 2 && shownNonEmpty < 4) {
+            shownDot = true;
+            push(6, `board[${r}][${c}] = "." is empty, so continue skips it: no key is checked and nothing is added to seen.`, {
+              active: [r, c],
+              cursorRow: r,
+            });
+          }
+          continue;
+        }
+        filled += 1;
+        const b = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+        const keys = [`r${r}${v}`, `c${c}${v}`, `b${b}${v}`];
+        const badKey = keys.find((k) => seen.has(k));
+        if (badKey) {
+          const kind = badKey[0];
+          const unit = kind === 'r' ? { type: 'row', index: r } : kind === 'c' ? { type: 'col', index: c } : { type: 'box', index: b };
+          let prior = null;
+          for (let rr = 0; rr < 9 && !prior; rr++) {
+            for (let cc = 0; cc < 9; cc++) {
+              if (rr > r || (rr === r && cc >= c)) continue;
+              if (board[rr][cc] !== v) continue;
+              if (kind === 'r' && rr !== r) continue;
+              if (kind === 'c' && cc !== c) continue;
+              if (kind === 'b' && (Math.floor(rr / 3) !== Math.floor(r / 3) || Math.floor(cc / 3) !== Math.floor(c / 3))) continue;
+              prior = [rr, cc];
+              break;
+            }
+          }
+          const unitLabel = `${unitWord(kind)} ${kind === 'b' ? b : kind === 'r' ? r : c}`;
+          push(
+            13,
+            `Conflict at board[${r}][${c}] = "${v}": ${v} already appears in ${unitLabel}${prior ? ` at board[${prior[0]}][${prior[1]}]` : ''}, so return False.`,
+            {
+              active: [r, c],
+              conflict: prior ? [[r, c], prior] : [[r, c]],
+              unit,
+              cursorRow: r,
+              v,
+              box: b,
+              keys: keys.join(' '),
+              map: unitEntries(r, c, b, v, {
+                row: kind === 'r' ? 'bad' : 'good',
+                col: kind === 'c' ? 'bad' : 'good',
+                box: kind === 'b' ? 'bad' : 'good',
+              }),
+              vars: { answer: 'false' },
+              finalAnswer: false,
+            }
+          );
+          return frames;
+        }
+
+        if (shownNonEmpty === 0) {
+          push(5, `board[${r}][${c}] = "${v}": read the cell. It is not ".", so its digit must be validated against three rules.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+          });
+          push(8, `Its 3x3 box is b = (${r} // 3) * 3 + ${c} // 3 = ${b}: this cell sits in row ${r}, column ${c} and box ${b}.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+          });
+          push(9, `Build the three keys for ${v}: r${r}${v} for its row, c${c}${v} for its column and b${b}${v} for its box.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+            map: unitEntries(r, c, b, v, {}),
+          });
+          push(12, `Row rule: row ${r} has no other "${v}", so key r${r}${v} is not in seen and the row check passes.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+            unit: { type: 'row', index: r },
+            map: unitEntries(r, c, b, v, { row: 'active' }),
+          });
+          push(12, `Column rule: column ${c} has no other "${v}", so key c${c}${v} is not in seen and the column check passes.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+            unit: { type: 'col', index: c },
+            map: unitEntries(r, c, b, v, { row: 'good', col: 'active' }),
+          });
+          push(12, `Box rule: box ${b} has no other "${v}", so key b${b}${v} is not in seen and the box check passes.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+            unit: { type: 'box', index: b },
+            map: unitEntries(r, c, b, v, { row: 'good', col: 'good', box: 'active' }),
+          });
+          for (const kk of keys) seen.add(kk);
+          push(14, `All three keys were new, so seen.add stores r${r}${v}, c${c}${v} and b${b}${v}: "${v}" now marks row ${r}, column ${c} and box ${b}.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+            map: unitEntries(r, c, b, v, { row: 'good', col: 'good', box: 'good' }),
+          });
+        } else if (shownNonEmpty < 4) {
+          push(5, `board[${r}][${c}] = "${v}": none of r${r}${v}, c${c}${v} or b${b}${v} is in seen, so ${v} is new to row ${r}, column ${c} and box ${b}.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+          });
+          for (const kk of keys) seen.add(kk);
+          push(14, `Record value ${v} in row ${r}, column ${c} and box ${b}: add r${r}${v}, c${c}${v} and b${b}${v} to seen.`, {
+            active: [r, c],
+            cursorRow: r,
+            v,
+            box: b,
+            keys: keys.join(' '),
+            map: unitEntries(r, c, b, v, { row: 'good', col: 'good', box: 'good' }),
+          });
+        } else {
+          for (const kk of keys) seen.add(kk);
+        }
+        shownNonEmpty += 1;
+      }
+    }
+
+    push(15, `All 81 cells scanned: ${filled} filled cells added ${filled * 3} keys and ${skipped} empty cells were skipped, with no key repeated. Return True.`, {
+      done: true,
+      map: [],
+      vars: { answer: 'true' },
+      finalAnswer: true,
+    });
+    return frames;
+  },
+  insight:
+    'The three Sudoku rules are the same rule applied to three different groups: a digit may appear once per row, once per column, once per 3x3 box. Give every (group, digit) pair a set key - r0 with 5, c0 with 5, b0 with 5 - and a cell is legal exactly when none of its three keys is already stored. One pass over the 81 cells with a growing set enforces all three rules at once; the work is bounded by a constant, so time and space are O(1).',
+  ladder: [
+    {
+      label: 'Validate rows, columns and boxes separately',
+      complexity: 'O(1) time · O(1) space',
+      note: 'Three nested scans, one per rule, each using a set per group; a clean first version and still constant time.',
+    },
+    {
+      label: 'One pass with a set of (unit, digit) keys',
+      complexity: 'O(1) time · O(1) space',
+      note: 'Check the row, column and box key for every filled cell as you scan once; returns early on the first clash. Traced above.',
+    },
+    {
+      label: 'Bitmasks per row, column and box',
+      complexity: 'O(1) time · O(1) space',
+      note: 'The same idea with 9-bit integers: mask |= 1 << digit and test the bit before setting it; less memory, same logic.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why does one key per (group, digit) work for all three rules?',
+      a: 'Each rule is a uniqueness test inside a group: row r cannot hold two 5s, column c cannot hold two 5s, box b cannot hold two 5s. Prefixing the group type keeps row 0, column 0 and box 0 as three independent buckets, so a single set of keys records all three facts without collisions between rules.',
+    },
+    {
+      q: 'How would you change the code to validate a full Sudoku solution instead of a partial board?',
+      a: 'Keep the same checks and add a count: every cell must be filled, so reject empty cells outright. With 81 digits and no repeats in rows, columns or boxes, every group of nine holds all digits 1-9, which is exactly a solved board.',
+    },
+    {
+      q: 'Can you avoid the set to get a better constant factor?',
+      a: 'Use three arrays of nine 9-bit masks, one per row, column and box. For each filled cell compute the bit 1 << (digit - 1), check the three masks for it, then OR it in. The asymptotic work is the same O(1), but the inner loop does only bit operations.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 24. Encode and Decode Strings — LC 271, Medium, Design              */
+/* ================================================================== */
+
+const encodeDecode = {
+  id: 'encode-and-decode-strings',
+  lc: 271,
+  title: 'Encode and Decode Strings',
+  shortTitle: 'Encode & Decode',
+  difficulty: 'Medium',
+  topics: ['Design'],
+  structures: ['Array', 'String'],
+  tags: ['string', 'design', 'encoding', 'decoding', 'serialization'],
+  statement:
+    'Design two functions that turn a list of strings into one flat string and back again, so decode(encode(strs)) returns the original list exactly - even when the words contain any characters at all.',
+  sample: {
+    input: { strs: ['lint', 'code', 'love', 'you'] },
+    answer: ['lint', 'code', 'love', 'you'],
+    inputText: 'strs = ["lint","code","love","you"]',
+    answerText: '["lint","code","love","you"]  via "4#lint4#code4#love3#you"',
+  },
+  expected: ['lint', 'code', 'love', 'you'],
+  complexity: { time: 'O(N)', space: 'O(N)' },
+  code: [
+    'def encode(strs):',
+    '    out = ""',
+    '    for s in strs:',
+    '        n = len(s)',
+    '        out += str(n) + "#" + s',
+    '    return out',
+    'def decode(s):',
+    '    out = []',
+    '    i = 0',
+    '    while i < len(s):',
+    '        j = i',
+    '        while s[j] != "#":',
+    '            j += 1',
+    '        n = int(s[i:j])',
+    '        i = j + 1',
+    '        out.append(s[i:i + n])',
+    '        i += n',
+    '    return out',
+  ],
+  buildTrace(sample) {
+    const strs = sample.input.strs.map((w) => String(w));
+    const encoded = strs.map((w) => `${w.length}#${w}`).join('');
+    const chunks = [];
+    for (let k = 0; k < encoded.length; k += 2) chunks.push(encoded.slice(k, k + 2));
+    const size = Math.max(chunks.length, 1);
+    if (chunks.length === 0) chunks.push('·');
+    const frames = [];
+
+    const toCells = (len) =>
+      Array.from({ length: size }, (_, idx) => {
+        const start = idx * 2;
+        if (start < len) return len >= start + 2 ? chunks[idx] : encoded.slice(start, len);
+        return '·';
+      });
+
+    const push = (line, note, o = {}) => {
+      const isEncode = o.phase === 'encode' || o.phase === 'bridge';
+      const values = isEncode ? toCells(o.built ?? 0) : chunks.slice();
+      let cellStates;
+      if (o.cells) cellStates = o.cells;
+      else if (isEncode) {
+        cellStates = chunks.map((_, idx) => {
+          const start = idx * 2;
+          const end = start + 2;
+          if (o.tokR !== undefined && o.tokR >= (o.tokL ?? 0) && end - 1 >= o.tokL && start <= o.tokR) return o.tokState ?? 'active';
+          if (end <= (o.built ?? 0)) return 'good';
+          return 'dim';
+        });
+      } else {
+        cellStates = chunks.map((_, idx) => {
+          const start = idx * 2;
+          const end = start + 2;
+          if (o.tokStart === undefined || o.tokEnd === undefined) return 'idle';
+          if (end <= o.tokStart) return 'good';
+          if (start < o.tokEnd) return o.tokState ?? 'active';
+          return 'idle';
+        });
+      }
+      const wl = o.win ? o.win[0] : 0;
+      const wr = o.win ? o.win[1] : -1;
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('encoded', values, cellStates),
+          win(size, wl, wr, 'gold'),
+          annot(o.annot ?? '', Math.min(size - 1, o.annotAt ?? 0), size, o.annotTone ?? 'accent'),
+          mapView(o.mapLabel ?? 'words', o.map ?? []),
+          varsView({
+            s: o.s ?? '—',
+            n: o.n ?? '—',
+            i: o.i ?? '—',
+            j: o.j ?? '—',
+            out: o.out ?? '—',
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    const wordMap = (stateFor = {}, label, list = strs, values = null) =>
+      list.map((w, idx) => ({
+        k: String(idx),
+        v: values ? values[idx] : w,
+        state: stateFor[idx] || 'idle',
+      }));
+
+    push(2, 'encode starts with out = "": the flat string is empty and the encoded cells on the left show placeholders until each piece is written.', {
+      phase: 'encode',
+      built: 0,
+      mapLabel: 'words',
+      map: wordMap(),
+      out: '""',
+      annot: '',
+    });
+
+    let builtLen = 0;
+    for (let w = 0; w < strs.length; w++) {
+      const word = strs[w];
+      const chunk = `${word.length}#${word}`;
+      const tokenStart = builtLen;
+      const tokenEnd = builtLen + chunk.length;
+      const mapState = {};
+      for (let k = 0; k < w; k++) mapState[k] = 'good';
+      mapState[w] = 'active';
+      push(4, `s = "${word}": n = len("${word}") = ${word.length}. The length tells decode how many characters to read after the "#".`, {
+        phase: 'encode',
+        built: builtLen,
+        s: word,
+        n: word.length,
+        mapLabel: 'words',
+        map: wordMap(mapState),
+        out: JSON.stringify(encoded.slice(0, builtLen)),
+        annot: `n = ${word.length}`,
+        annotAt: Math.floor(builtLen / 2),
+        win: [0, -1],
+      });
+      builtLen = tokenEnd;
+      mapState[w] = 'good';
+      push(
+        5,
+        `Append str(n) + "#" + s = "${chunk}": out is now ${builtLen} characters long and ends with "${chunk}".`,
+        {
+          phase: 'encode',
+          built: builtLen,
+          tokL: Math.floor(tokenStart / 2),
+          tokR: Math.floor((tokenEnd - 1) / 2),
+          tokState: 'active',
+          s: word,
+          n: word.length,
+          mapLabel: 'words',
+          map: wordMap(mapState),
+          out: JSON.stringify(encoded.slice(0, builtLen)),
+          annot: `"${chunk}"`,
+          annotAt: Math.floor(tokenStart / 2),
+          win: [Math.floor(tokenStart / 2), Math.floor((tokenEnd - 1) / 2)],
+        }
+      );
+    }
+
+    push(
+      6,
+      `encode returns "${encoded}" (${encoded.length} characters). Pass that exact string to decode(s) to rebuild the list.`,
+      {
+        phase: 'bridge',
+        built: encoded.length,
+        s: encoded,
+        mapLabel: 'words',
+        map: wordMap(Object.fromEntries(strs.map((_, idx) => [idx, 'good']))),
+        out: JSON.stringify(encoded),
+        annot: '',
+      }
+    );
+
+    const decoded = [];
+    let i = 0;
+    push(9, 'decode starts with out = [] and i = 0: the cursor sits at the first character of the encoded string.', {
+      phase: 'decode',
+      tokStart: 0,
+      tokEnd: 0,
+      s: encoded,
+      i: 0,
+      mapLabel: 'decoded',
+      map: [],
+      out: '[]',
+      annot: 'i = 0',
+      annotAt: 0,
+    });
+
+    let wordIndex = 0;
+    while (i < encoded.length) {
+      const tokStart = i;
+      let j = i;
+      const settled = Object.fromEntries(decoded.map((_, idx) => [idx, 'good']));
+      push(11, `j = i = ${i}: scan forward from s[${j}] = "${encoded[j]}" until a "#" is found, so the digits of the length can be read.`, {
+        phase: 'decode',
+        tokStart,
+        tokEnd: tokStart,
+        s: encoded,
+        i,
+        j,
+        mapLabel: 'decoded',
+        map: wordMap(settled, 'decoded', decoded),
+        out: JSON.stringify(decoded),
+        annot: `i = ${i}  j = ${j}`,
+        annotAt: Math.floor(i / 2),
+        win: [Math.floor(tokStart / 2), Math.floor(j / 2)],
+      });
+      while (encoded[j] !== '#') {
+        j += 1;
+        push(
+          13,
+          `s[${j - 1}] = "${encoded[j - 1]}" is not "#", so j += 1 makes j = ${j}${encoded[j] === '#' ? `; s[${j}] = "#" stops the scan` : ''}.`,
+          {
+            phase: 'decode',
+            tokStart,
+            tokEnd: tokStart,
+            s: encoded,
+            i,
+            j,
+            mapLabel: 'decoded',
+            map: wordMap(settled, 'decoded', decoded),
+            out: JSON.stringify(decoded),
+            annot: `i = ${i}  j = ${j}`,
+            annotAt: Math.floor(j / 2),
+            win: [Math.floor(tokStart / 2), Math.floor(j / 2)],
+          }
+        );
+      }
+      const n = Number(encoded.slice(i, j));
+      push(14, `n = int(s[${i}:${j}]) = int("${encoded.slice(i, j)}") = ${n}: the prefix tells decode to read exactly ${n} character${n === 1 ? '' : 's'}.`, {
+        phase: 'decode',
+        tokStart,
+        tokEnd: tokStart,
+        s: encoded,
+        i,
+        j,
+        n,
+        mapLabel: 'decoded',
+        map: wordMap(settled, 'decoded', decoded),
+        out: JSON.stringify(decoded),
+        annot: `n = ${n}`,
+        annotAt: Math.floor(i / 2),
+        win: [Math.floor(tokStart / 2), Math.floor(j / 2)],
+      });
+      i = j + 1;
+      const tokEnd = i + n;
+      push(15, `i = j + 1 = ${i}: skip past the "#"; the word itself starts at s[${i}] and has ${n} character${n === 1 ? '' : 's'}.`, {
+        phase: 'decode',
+        tokStart,
+        tokEnd,
+        s: encoded,
+        i,
+        j,
+        n,
+        mapLabel: 'decoded',
+        map: wordMap(settled, 'decoded', decoded),
+        out: JSON.stringify(decoded),
+        annot: `i = ${i}`,
+        annotAt: Math.floor(i / 2),
+        win: [Math.floor(tokStart / 2), Math.floor(Math.max(tokStart, tokEnd - 1) / 2)],
+      });
+      const word = encoded.slice(i, i + n);
+      decoded.push(word);
+      const decState = Object.fromEntries(decoded.map((_, idx) => [idx, idx === wordIndex ? 'active' : 'good']));
+      push(
+        16,
+        `out.append(s[${i}:${i + n}]) takes "${word}" straight from the encoded string, so its length is ${n}: out = ${JSON.stringify(decoded)}.`,
+        {
+          phase: 'decode',
+          tokStart,
+          tokEnd,
+          tokState: 'active',
+          s: encoded,
+          i,
+          j,
+          n,
+          mapLabel: 'decoded',
+          map: wordMap(decState, 'decoded', decoded),
+          out: JSON.stringify(decoded),
+          annot: `"${word}"`,
+          annotAt: Math.floor(i / 2),
+          win: [Math.floor(tokStart / 2), Math.floor(Math.max(tokStart, tokEnd - 1) / 2)],
+        }
+      );
+      const oldI = i;
+      i += n;
+      const pastEnd = i >= encoded.length;
+      const settle = Object.fromEntries(decoded.map((_, idx) => [idx, 'good']));
+      push(
+        17,
+        pastEnd
+          ? `i += n moves i from ${oldI} to ${i}, the end of the string; the outer loop stops and decode is done.`
+          : `i += n moves i from ${oldI} to ${i}: the cursor now points at the next length prefix in the encoded string.`,
+        {
+          phase: 'decode',
+          tokStart,
+          tokEnd,
+          tokState: 'good',
+          s: encoded,
+          i,
+          j,
+          n,
+          mapLabel: 'decoded',
+          map: wordMap(settle, 'decoded', decoded),
+          out: JSON.stringify(decoded),
+          annot: pastEnd ? '' : `i = ${i}`,
+          annotAt: pastEnd ? Math.floor((encoded.length - 1) / 2) : Math.floor(i / 2),
+          win: [Math.floor(tokStart / 2), Math.floor(Math.max(tokStart, tokEnd - 1) / 2)],
+        }
+      );
+      wordIndex += 1;
+    }
+
+    const answer = decoded.slice();
+    push(18, `decode returns out = ${JSON.stringify(answer)}: every piece was split at its "#" and read by its length, so the list matches the original.`, {
+      phase: 'decode',
+      tokStart: encoded.length,
+      tokEnd: encoded.length,
+      s: encoded,
+      i,
+      j: Math.max(0, encoded.length - 1),
+      mapLabel: 'decoded',
+      map: wordMap(Object.fromEntries(answer.map((_, idx) => [idx, 'good'])), 'decoded', answer),
+      out: JSON.stringify(answer),
+      annot: '',
+      cells: chunks.map(() => 'good'),
+      v: { answer: JSON.stringify(answer) },
+      finalAnswer: answer,
+    });
+    return frames;
+  },
+  insight:
+    'A separator alone is ambiguous when words may contain that separator; the length prefix removes the ambiguity because decode never has to guess where a word ends. Encode writes len(word), "#", then the word; decode reads digits until "#" to learn the count, skips the "#", copies exactly that many characters, and repeats until the cursor reaches the end. Every character is written once and read once, so both directions are O(N) in the total length.',
+  ladder: [
+    {
+      label: 'Join with a separator character',
+      complexity: 'O(N) time · O(N) space',
+      note: 'Simple if the words are known to avoid the delimiter, but it fails the moment a word contains it - not a general solution.',
+    },
+    {
+      label: 'Escape the separator inside words',
+      complexity: 'O(N) time · O(N) space',
+      note: 'Double the delimiter wherever it occurs and split on single ones; workable, but decoding needs careful escape handling.',
+    },
+    {
+      label: 'Length prefix before every word',
+      complexity: 'O(N) time · O(N) space',
+      note: 'len(word) + "#" + word is self-describing: decode reads the count and copies that many characters blind. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is a length prefix better than an escaping scheme?',
+      a: 'With lengths, decode never scans the payload: it reads a few digits, then copies the next n characters verbatim. Escaping has to inspect every payload character for the escape marker and handle doubled markers, which is more code and more edge cases for the same linear time.',
+    },
+    {
+      q: 'What happens to an empty string in the list?',
+      a: 'Encode writes "0#": zero is still a valid length, so decode reads 0 and copies zero characters, appending "". The key is that decode loops while the cursor is inside the string and always consumes at least the "#", so an empty word never causes a stall.',
+    },
+    {
+      q: 'How would you decode a stream that arrives in arbitrary chunks?',
+      a: 'Keep a buffer and a state machine: read digits until "#", then wait until n payload characters have arrived, emit the word, and continue. Because each piece is self-describing, you never need the whole encoded string in memory at once - only the current partial piece.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 25. Longest Consecutive Sequence — LC 128, Medium, Hash Map         */
+/* ================================================================== */
+
+const longestConsecutive = {
+  id: 'longest-consecutive-sequence',
+  lc: 128,
+  title: 'Longest Consecutive Sequence',
+  shortTitle: 'Longest Consecutive',
+  difficulty: 'Medium',
+  topics: ['Hash Map'],
+  structures: ['Array', 'Hash Table'],
+  tags: ['array', 'hash map', 'set', 'consecutive'],
+  statement:
+    'Given an unsorted list of integers, return the length of the longest run of consecutive values (x, x+1, x+2, ...) that can be formed from the numbers present, ignoring duplicates. Aim for linear time.',
+  sample: {
+    input: { nums: [100, 4, 200, 1, 3, 2] },
+    answer: 4,
+    inputText: 'nums = [100,4,200,1,3,2]',
+    answerText: '4',
+  },
+  expected: 4,
+  complexity: { time: 'O(n)', space: 'O(n)' },
+  code: [
+    'def longest_consecutive(nums):',
+    '    s = set(nums)',
+    '    best = 0',
+    '    for x in nums:',
+    '        if x - 1 in s:',
+    '            continue',
+    '        y = x',
+    '        while y in s:',
+    '            y += 1',
+    '        best = max(best, y - x)',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const n = nums.length;
+    const frames = [];
+    const setOrder = [];
+    const setHas = new Set();
+    for (const v of nums) {
+      if (!setHas.has(v)) {
+        setHas.add(v);
+        setOrder.push(v);
+      }
+    }
+    const states = Array(n).fill('idle');
+    let best = 0;
+    let bestStart = null;
+
+    const resetStates = () => {
+      for (let k = 0; k < n; k++) states[k] = 'idle';
+    };
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, states),
+          ptrs(n, o.i == null ? [] : [{ name: 'i', index: o.i, tone: 'accent' }]),
+          mapView(
+            'set',
+            setOrder.map((v) => ({
+              k: String(v),
+              v: '✓',
+              state: (o.mapStates ?? {})[String(v)] ?? 'idle',
+            }))
+          ),
+          varsView({
+            i: o.i == null ? '—' : o.i,
+            x: o.x == null ? '—' : o.x,
+            y: o.y == null ? '—' : o.y,
+            best: o.best ?? best,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `s = set(nums) = {${setOrder.join(', ')}}: ${setOrder.length} distinct values, and membership is O(1).`, {
+      best: '—',
+    });
+    push(3, 'best = 0: no consecutive run has been measured yet.');
+
+    for (let i = 0; i < n; i++) {
+      resetStates();
+      const x = nums[i];
+      states[i] = 'active';
+      const pre = x - 1;
+      if (setHas.has(pre)) {
+        push(6, `${x} - 1 = ${pre} is in s, so ${x} is not the start of a run - continue to the next number.`, {
+          i,
+          x,
+          mapStates: { [String(x)]: 'window', [String(pre)]: 'window' },
+        });
+        continue;
+      }
+      let y = x;
+      push(7, `x = ${x}: ${pre} is not in s, so ${x} begins a run; set y = ${x} and walk upward while values are present.`, {
+        i,
+        x,
+        y,
+        mapStates: { [String(x)]: 'active' },
+      });
+      const chainStates = () => {
+        const m = {};
+        for (let v = x; v < y; v++) m[String(v)] = 'good';
+        if (setHas.has(y)) m[String(y)] = 'active';
+        return m;
+      };
+      while (setHas.has(y)) {
+        y += 1;
+        push(9, `${y - 1} is in s, so the run extends by one: y becomes ${y}.`, {
+          i,
+          x,
+          y,
+          mapStates: chainStates(),
+        });
+      }
+      const run = y - x;
+      const prevBest = best;
+      if (run > best) {
+        best = run;
+        bestStart = x;
+      }
+      push(10, `y = ${y} is not in s, so the run from ${x} has length ${y} - ${x} = ${run}; best = max(${prevBest}, ${run}) = ${best}.`, {
+        i,
+        x,
+        y,
+        mapStates: chainStates(),
+      });
+    }
+
+    const goodValues = new Set();
+    if (bestStart !== null) for (let v = bestStart; v < bestStart + best; v++) goodValues.add(v);
+    for (let k = 0; k < n; k++) states[k] = goodValues.has(nums[k]) ? 'good' : 'dim';
+    const finalMap = {};
+    for (const v of goodValues) finalMap[String(v)] = 'good';
+    const runText =
+      best === 1 ? `the single value ${bestStart}` : `${bestStart}, ${bestStart + 1}, ..., ${bestStart + best - 1}`;
+    push(11, `Return best = ${best}: the longest run is ${runText} (length ${best}).`, {
+      mapStates: finalMap,
+      v: { i: '—', x: '—', y: '—', best, answer: String(best) },
+      finalAnswer: best,
+    });
+    return frames;
+  },
+  insight:
+    'The set turns "is x + 1 present?" into O(1), but starting a walk from every number would be quadratic. Only a number whose predecessor x - 1 is absent can begin a run, so only those numbers trigger a walk; every other number is rejected in one lookup. Each value is then visited by exactly one walk, and the outer loop touches n numbers, so the total work is O(n).',
+  ladder: [
+    {
+      label: 'Sort, then scan for breaks',
+      complexity: 'O(n log n) time · O(n) space',
+      note: 'Sort the values, skip duplicates and count runs; simple and correct, but the sort misses the linear-time target.',
+    },
+    {
+      label: 'Sort and walk with a hash set only for starts',
+      complexity: 'O(n log n) time · O(1) space',
+      note: 'An in-place sort removes the set; same idea, still pays the log factor and mutates the input.',
+    },
+    {
+      label: 'Hash set and start only at run heads',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Skip any x whose x - 1 exists, then walk upward from the remaining starts; each value walked once. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is the nested while loop still linear?',
+      a: 'A number triggers the walk only when x - 1 is not in the set, so it is the first element of its run. Every value belongs to exactly one run, and only that run head walks it; values that are not heads are rejected by the single x - 1 lookup. Each value is therefore counted at most once.',
+    },
+    {
+      q: 'How would you return the actual sequence, not just its length?',
+      a: 'Keep the starting value of the best run whenever best improves, then at the end emit best_start, best_start + 1, ..., best_start + best - 1. The scan is unchanged; only two extra variables are needed for the range record.',
+    },
+    {
+      q: 'What if the numbers are huge or arrive one at a time?',
+      a: 'Huge values are fine because the set is hashed by value, not indexed by it. For a stream, keep the set plus boundary lengths in a map: when x arrives, join the runs ending at x - 1 and starting at x + 1 and record the new combined length at both ends - O(1) expected per number.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 26. Valid Palindrome — LC 125, Easy, Two Pointers                   */
+/* ================================================================== */
+
+const validPalindrome = {
+  id: 'valid-palindrome',
+  lc: 125,
+  title: 'Valid Palindrome',
+  shortTitle: 'Valid Palindrome',
+  difficulty: 'Easy',
+  topics: ['Two Pointers'],
+  structures: ['String'],
+  tags: ['string', 'two pointers', 'palindrome'],
+  statement:
+    'A phrase is a palindrome if it reads the same forwards and backwards once all non-alphanumeric characters are ignored and letters are compared without regard to case. Decide whether the given string is one.',
+  sample: {
+    input: { s: 'A man, a plan, a canal: Panama' },
+    answer: true,
+    inputText: 's = "A man, a plan, a canal: Panama"',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def is_palindrome(s):',
+    '    l, r = 0, len(s) - 1',
+    '    while l < r:',
+    '        while l < r and not s[l].isalnum():',
+    '            l += 1',
+    '        while l < r and not s[r].isalnum():',
+    '            r -= 1',
+    '        if s[l].lower() != s[r].lower():',
+    '            return False',
+    '        l, r = l + 1, r - 1',
+    '    return True',
+  ],
+  buildTrace(sample) {
+    const chars = Array.from(String(sample.input.s));
+    const n = chars.length;
+    const frames = [];
+    let l = 0;
+    let r = n - 1;
+    const isAlnum = (ch) => /[a-z0-9]/i.test(ch);
+    const show = (ch) => (ch === ' ' ? '␣' : ch);
+    const at = (idx) => (idx >= 0 && idx < n ? show(chars[idx]) : '—');
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          mapView(
+            's',
+            chars.map((ch, idx) => {
+              let state = 'idle';
+              if (o.bad && (idx === o.bad[0] || idx === o.bad[1])) state = 'bad';
+              else if (o.allGood) state = 'good';
+              else if (idx < l || idx > r) state = 'good';
+              else if (idx === l || idx === r) state = 'active';
+              return { k: String(idx), v: show(ch), state };
+            })
+          ),
+          varsView({
+            l: o.l ?? l,
+            r: o.r ?? r,
+            lc: o.lc ?? (l <= r ? at(l) : '—'),
+            rc: o.rc ?? (l <= r ? at(r) : '—'),
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `l = 0 and r = len(s) - 1 = ${n - 1}: the pointers start at the two ends of this ${n}-character string.`);
+    while (l < r) {
+      while (l < r && !isAlnum(chars[l])) {
+        const old = l;
+        l += 1;
+        push(5, `s[${old}] = '${chars[old]}' is not a letter or digit, so skip it: l += 1 moves l from ${old} to ${l}.`);
+      }
+      while (l < r && !isAlnum(chars[r])) {
+        const old = r;
+        r -= 1;
+        push(7, `s[${old}] = '${chars[old]}' is not a letter or digit, so skip it: r -= 1 moves r from ${old} to ${r}.`);
+      }
+      const a = chars[l];
+      const b = chars[r];
+      if (a.toLowerCase() !== b.toLowerCase()) {
+        push(8, `s[${l}] = '${a}' and s[${r}] = '${b}' still differ after lowercasing, so this pair breaks the palindrome.`, {
+          bad: [l, r],
+        });
+        push(9, `Return False: the mismatch between ${l} and ${r} settles it - no inner pair can repair an outer mismatch.`, {
+          bad: [l, r],
+          lc: show(a),
+          rc: show(b),
+          v: { answer: 'false' },
+          finalAnswer: false,
+        });
+        return frames;
+      }
+      push(
+        8,
+        a !== b
+          ? `s[${l}] = '${a}' and s[${r}] = '${b}' match once both are lowercased, so this outer pair is fine.`
+          : `s[${l}] = '${a}' and s[${r}] = '${b}' are the same character, so this outer pair is fine.`
+      );
+      const oldL = l;
+      const oldR = r;
+      l += 1;
+      r -= 1;
+      push(10, `Move both pointers inward: l = ${oldL} + 1 = ${l} and r = ${oldR} - 1 = ${r}.`);
+    }
+    push(11, `l = ${l} and r = ${r} have met or crossed, so every outer pair matched: return True.`, {
+      allGood: true,
+      v: { answer: 'true', lc: '—', rc: '—' },
+      finalAnswer: true,
+    });
+    return frames;
+  },
+  insight:
+    'Only the outer pair can disagree first: if s[l] and s[r] match (ignoring case and skipping non-alphanumerics), the question reduces to the substring between them. Two pointers walk inward, each skip and each match advances one pointer, and every character is inspected at most once - O(n) time with O(1) extra space.',
+  ladder: [
+    {
+      label: 'Clean the string, then compare with its reverse',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Lowercase, filter to alphanumerics and check cleaned == cleaned[::-1]; short and readable, but allocates a copy.',
+    },
+    {
+      label: 'Two pointers skipping non-alphanumerics',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Walk l and r inward, skip junk from both ends, compare lowercased letters; no copy of the string. Traced above.',
+    },
+    {
+      label: 'Recursive two-pointer check',
+      complexity: 'O(n) time · O(n) stack space',
+      note: 'Same logic written recursively: compare the ends and recurse inward; elegant, but n/2 stack frames are paid for it.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why compare lc and rc with lower() instead of checking one is the other swapped in case?',
+      a: 'Lowercasing both sides is symmetric and handles digits too, which have no case. It turns "A" and "a" into the same character while leaving "1" unchanged, so a single != test covers letters and digits without special cases.',
+    },
+    {
+      q: 'What should the answer be for a string with no letters or digits at all?',
+      a: 'True. After skipping every character from both ends the pointers meet, the loop ends, and an empty sequence reads the same both ways - the code returns True without ever comparing a pair.',
+    },
+    {
+      q: 'What if you are allowed to delete at most one character?',
+      a: 'On the first mismatch at (l, r), try skipping the left side and the right side: check whether s[l+1..r] or s[l..r-1] is a palindrome with the same two-pointer scan. If either is, return true; otherwise false. The first mismatch is the only place a deletion can help.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 27. Two Sum II - Input Array Is Sorted — LC 167, Medium, Two Pointers */
+/* ================================================================== */
+
+const twoSumII = {
+  id: 'two-sum-ii',
+  lc: 167,
+  title: 'Two Sum II - Input Array Is Sorted',
+  shortTitle: 'Two Sum II',
+  difficulty: 'Medium',
+  topics: ['Two Pointers', 'Binary Search'],
+  structures: ['Array'],
+  tags: ['array', 'two pointers', 'sorted', 'binary search'],
+  statement:
+    'Given an array of numbers sorted in non-decreasing order and a target, return the 1-indexed positions of the two entries that add up to the target. Exactly one pair works and the same entry may not be used twice.',
+  sample: {
+    input: { numbers: [2, 7, 11, 15], target: 9 },
+    answer: [1, 2],
+    inputText: 'numbers = [2,7,11,15], target = 9',
+    answerText: '[1, 2]  (1-indexed)',
+  },
+  expected: [1, 2],
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def two_sum(numbers, target):',
+    '    l, r = 0, len(numbers) - 1',
+    '    while l < r:',
+    '        total = numbers[l] + numbers[r]',
+    '        if total == target:',
+    '            return [l + 1, r + 1]',
+    '        if total < target:',
+    '            l += 1',
+    '        else:',
+    '            r -= 1',
+    '    return []',
+  ],
+  buildTrace(sample) {
+    const numbers = sample.input.numbers;
+    const target = sample.input.target;
+    const n = numbers.length;
+    const frames = [];
+    let l = 0;
+    let r = n - 1;
+    let total = null;
+
+    const push = (line, note, o = {}) => {
+      const states = Array.from({ length: n }, (_, k) => {
+        if (o.found && (k === l || k === r)) return 'good';
+        if (o.done) return 'dim';
+        if (k < l || k > r) return 'skip';
+        if (k === l || k === r) return 'window';
+        return 'idle';
+      });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('numbers', numbers, states),
+          ptrs(
+            n,
+            o.noPtrs
+              ? []
+              : [
+                  { name: 'l', index: l, tone: 'teal' },
+                  { name: 'r', index: r, tone: 'accent' },
+                ]
+          ),
+          win(n, o.winL ?? l, o.winR ?? r, o.found ? 'teal' : 'gold'),
+          varsView({
+            l,
+            r,
+            total: total == null ? '—' : total,
+            target,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(
+      2,
+      `l = 0 (numbers[0] = ${numbers[0]}) and r = ${n - 1} (numbers[${n - 1}] = ${numbers[n - 1]}): the widest pair, and sorting lets us squeeze it inward.`
+    );
+    while (l < r) {
+      total = numbers[l] + numbers[r];
+      push(4, `total = numbers[${l}] + numbers[${r}] = ${numbers[l]} + ${numbers[r]} = ${total}; compare it with target = ${target}.`);
+      if (total === target) {
+        push(5, `total = ${total} equals target = ${target}, so numbers[${l}] and numbers[${r}] are the pair.`);
+        push(6, `Return [l + 1, r + 1] = [${l + 1}, ${r + 1}] - 1-indexed positions, not the 0-based indices ${l} and ${r}.`, {
+          found: true,
+          v: { answer: `[${l + 1}, ${r + 1}]` },
+          finalAnswer: [l + 1, r + 1],
+        });
+        return frames;
+      }
+      if (total < target) {
+        push(7, `total = ${total} < target = ${target}: numbers[${l}] cannot pair with any index at most ${r}, so move l inward.`);
+        l += 1;
+        push(8, `l += 1 moves l from ${l - 1} to ${l}; now numbers[l] = ${numbers[l]}.`);
+      } else {
+        push(7, `total = ${total} > target = ${target}: numbers[${r}] cannot pair with any index at least ${l}, so move r inward.`);
+        r -= 1;
+        push(10, `r -= 1 moves r from ${r + 1} to ${r}; now numbers[r] = ${numbers[r]}.`);
+      }
+      total = null;
+    }
+    push(11, `l = ${l} and r = ${r} have met without reaching target = ${target}: no pair exists, so return [].`, {
+      done: true,
+      noPtrs: true,
+      winL: 0,
+      winR: -1,
+      v: { answer: '[]' },
+      finalAnswer: [],
+    });
+    return frames;
+  },
+  insight:
+    'Because the array is sorted, the pair (l, r) is a two-sided probe. If numbers[l] + numbers[r] is too small, numbers[l] plus any index left of r is even smaller, so l can be discarded; if the sum is too large, numbers[r] plus any index right of l is at least as large, so r can be discarded. Each step removes one candidate, giving O(n) time and O(1) space - and the answer is shifted by one because the problem counts positions from 1.',
+  ladder: [
+    {
+      label: 'Hash map of complements',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Store each value with its index and look for target - x; ignores the sorted order and costs O(n) memory.',
+    },
+    {
+      label: 'Binary search from every left index',
+      complexity: 'O(n log n) time · O(1) space',
+      note: 'Fix l and binary-search target - numbers[l] to its right; uses the sorted order but still scans every l.',
+    },
+    {
+      label: 'Two pointers from both ends',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Squeeze l and r inward, discarding one index per step; the version traced above, then add 1 to both indices.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why does the answer add 1 to both indices?',
+      a: 'The problem numbers positions starting at 1, while Python lists are 0-based. The pair at indices l and r is reported as [l + 1, r + 1]; forgetting the shift is the classic wrong answer on this problem.',
+    },
+    {
+      q: 'Why can you discard the smaller pointer when the sum is too small?',
+      a: 'If numbers[l] + numbers[r] < target, then for every j with l < j < r, numbers[j] <= numbers[r], so numbers[l] + numbers[j] <= numbers[l] + numbers[r] < target. No future pairing can use numbers[l], so advancing l loses nothing.',
+    },
+    {
+      q: 'What changes if the array is not sorted?',
+      a: 'The greedy discard argument fails: a too-small sum tells you nothing about elements in between. Use a hash map of value to index in one pass, or sort value-index pairs first if the original positions must be returned.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 28. Trapping Rain Water — LC 42, Hard, Two Pointers                 */
+/* ================================================================== */
+
+const trappingRainWater = {
+  id: 'trapping-rain-water',
+  lc: 42,
+  title: 'Trapping Rain Water',
+  shortTitle: 'Trapping Rain Water',
+  difficulty: 'Hard',
+  topics: ['Two Pointers'],
+  structures: ['Array'],
+  tags: ['array', 'two pointers', 'water', 'heights'],
+  statement:
+    'Given a row of non-negative bar heights, compute how many units of rainwater stay trapped between the bars after it rains. Water above index i sits up to min(tallest bar to its left, tallest bar to its right).',
+  sample: {
+    input: { height: [0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1] },
+    answer: 6,
+    inputText: 'height = [0,1,0,2,1,0,1,3,2,1,2,1]',
+    answerText: '6',
+  },
+  expected: 6,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def trap(height):',
+    '    l, r = 0, len(height) - 1',
+    '    lmax = rmax = water = 0',
+    '    while l < r:',
+    '        if height[l] < height[r]:',
+    '            lmax = max(lmax, height[l])',
+    '            water += lmax - height[l]',
+    '            l += 1',
+    '        else:',
+    '            rmax = max(rmax, height[r])',
+    '            water += rmax - height[r]',
+    '            r -= 1',
+    '    return water',
+  ],
+  buildTrace(sample) {
+    const height = sample.input.height;
+    const n = height.length;
+    const frames = [];
+    const maxH = Math.max(1, ...height);
+    const leftMax = Array(n);
+    const rightMax = Array(n);
+    for (let k = 0; k < n; k++) leftMax[k] = k === 0 ? height[k] : Math.max(leftMax[k - 1], height[k]);
+    for (let k = n - 1; k >= 0; k--) rightMax[k] = k === n - 1 ? height[k] : Math.max(rightMax[k + 1], height[k]);
+    let waterSlots = 0;
+    for (let k = 0; k < n; k++) if (Math.min(leftMax[k], rightMax[k]) > height[k]) waterSlots += 1;
+    waterSlots = Math.max(1, waterSlots);
+
+    let l = 0;
+    let r = n - 1;
+    let lmax = 0;
+    let rmax = 0;
+    let water = 0;
+    const rows = [];
+    const waterAt = Array(n).fill(0);
+
+    const cellStates = (final) =>
+      Array.from({ length: n }, (_, k) => {
+        if (final) return waterAt[k] > 0 ? 'good' : 'dim';
+        if (k < l || k > r) return waterAt[k] > 0 ? 'good' : 'skip';
+        if (k === l || k === r) return 'window';
+        return 'idle';
+      });
+
+    const push = (line, note, o = {}) => {
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('height', height, cellStates(o.final)),
+          win(n, o.winL ?? l, o.winR ?? r, 'gold'),
+          ptrs(n, o.noPtrs ? [] : [
+            { name: 'l', index: l, tone: 'teal' },
+            { name: 'r', index: r, tone: 'accent' },
+          ]),
+          barsView(0, maxH, rows, o.caption ?? '', waterSlots, 'water'),
+          varsView({
+            l,
+            r,
+            lmax: o.lmax ?? lmax,
+            rmax: o.rmax ?? rmax,
+            water: o.water ?? water,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(
+      2,
+      `l = 0 and r = len(height) - 1 = ${n - 1}: the pointers start at the two ends, holding heights ${height[0]} and ${height[n - 1]}.`,
+      { lmax: '—', rmax: '—', water: '—' }
+    );
+    push(3, 'lmax = rmax = water = 0: no bar is processed yet, so the tallest walls seen from each side and the trapped total are 0.', {
+      caption: 'water = 0',
+    });
+
+    while (l < r) {
+      const hl = height[l];
+      const hr = height[r];
+      const leftSmaller = hl < hr;
+      push(
+        5,
+        leftSmaller
+          ? `height[l] = ${hl} < height[r] = ${hr}, so the left side is the shallower one: water above index ${l} is capped by lmax.`
+          : `height[l] = ${hl} >= height[r] = ${hr}, so the right side is the shallower one (or tied): water above index ${r} is capped by rmax.`,
+        { caption: `l = ${l}, r = ${r}, water = ${water}` }
+      );
+
+      if (leftSmaller) {
+        const before = lmax;
+        const newMax = Math.max(lmax, hl);
+        const changed = newMax !== lmax;
+        lmax = newMax;
+        if (changed) {
+          push(6, `lmax = max(${before}, height[${l}] = ${hl}) = ${lmax}: the tallest wall seen on the left side is now ${lmax}.`, {
+            caption: `lmax = ${lmax}`,
+          });
+        }
+        const add = lmax - hl;
+        if (add > 0) {
+          water += add;
+          waterAt[l] = add;
+          rows.push({ start: hl, end: lmax, state: 'water', label: `i=${l} +${add}` });
+          push(7, `water += lmax - height[l] = ${lmax} - ${hl} = ${add}: the bar at index ${l} traps ${add} unit${add === 1 ? '' : 's'}, so water = ${water}.`, {
+            caption: `+${add} at i = ${l} -> water = ${water}`,
+          });
+        }
+        const old = l;
+        l += 1;
+        push(
+          8,
+          changed || add > 0
+            ? `l += 1 moves l from ${old} to ${l}; the bar at index ${old} is settled and will not be revisited.`
+            : `lmax stays ${lmax} and adding ${lmax} - ${hl} = ${add} keeps water at ${water}; l += 1 moves l from ${old} to ${l}.`,
+          { caption: `water = ${water}` }
+        );
+      } else {
+        const before = rmax;
+        const newMax = Math.max(rmax, hr);
+        const changed = newMax !== rmax;
+        rmax = newMax;
+        if (changed) {
+          push(10, `rmax = max(${before}, height[${r}] = ${hr}) = ${rmax}: the tallest wall seen on the right side is now ${rmax}.`, {
+            caption: `rmax = ${rmax}`,
+          });
+        }
+        const add = rmax - hr;
+        if (add > 0) {
+          water += add;
+          waterAt[r] = add;
+          rows.push({ start: hr, end: rmax, state: 'water', label: `i=${r} +${add}` });
+          push(11, `water += rmax - height[r] = ${rmax} - ${hr} = ${add}: the bar at index ${r} traps ${add} unit${add === 1 ? '' : 's'}, so water = ${water}.`, {
+            caption: `+${add} at i = ${r} -> water = ${water}`,
+          });
+        }
+        const old = r;
+        r -= 1;
+        push(
+          12,
+          changed || add > 0
+            ? `r -= 1 moves r from ${old} to ${r}; the bar at index ${old} is settled and will not be revisited.`
+            : `rmax stays ${rmax} and adding ${rmax} - ${hr} = ${add} keeps water at ${water}; r -= 1 moves r from ${old} to ${r}.`,
+          { caption: `water = ${water}` }
+        );
+      }
+    }
+
+    push(13, `l = ${l} and r = ${r} meet, so the loop ends; return water = ${water}, the total trapped across all ${n} bars.`, {
+      final: true,
+      winL: 0,
+      winR: -1,
+      caption: `total water = ${water}`,
+      v: { answer: String(water) },
+      finalAnswer: water,
+    });
+    return frames;
+  },
+  insight:
+    'Water above a bar is min(tallest wall on its left, tallest wall on its right) minus its own height. Two pointers avoid storing either prefix-maximum array: whichever side has the shorter outer wall is the side whose current bar is fully determined, because the other side already has a wall at least as tall. So we update that side\'s running maximum, add the water it holds, and move that pointer inward. Every bar is settled once: O(n) time and O(1) extra space.',
+  ladder: [
+    {
+      label: 'For each bar, scan both directions',
+      complexity: 'O(n²) time · O(1) space',
+      note: 'Find the tallest wall left and right of every index and add the difference; direct from the definition, too slow for large n.',
+    },
+    {
+      label: 'Prefix and suffix maximum arrays',
+      complexity: 'O(n) time · O(n) space',
+      note: 'Precompute the running maxima on both sides in two passes, then sum min(left[i], right[i]) - height[i]; linear but O(n) memory.',
+    },
+    {
+      label: 'Two pointers with running maxima',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Keep only lmax and rmax and settle the shorter side each step; the version traced above, zero extra arrays.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why is it safe to settle the side with the shorter outer wall?',
+      a: 'If height[l] < height[r], the right pointer already promises a wall of at least height[r] to the right of l, which is taller than height[l]. The left maximum is therefore the bottleneck for index l; the exact right maximum is irrelevant, so water at l is lmax - height[l] and l can move on.',
+    },
+    {
+      q: 'How would you return where the water sits, not just the total?',
+      a: 'Store an array water[i] = min(prefix_left[i], prefix_right[i]) - height[i] during the prefix/suffix pass, or write waterAt[l] = lmax - height[l] on the two-pointer version. The total is just the sum of that array; the visualization rows above are exactly these per-bar amounts.',
+    },
+    {
+      q: 'What is the difference between this and "container with most water"?',
+      a: 'Container asks for one pair of walls maximizing height × width, so a greedy two-pointer discards the shorter wall. Here every bar between walls can hold water, so the two pointers maintain running maxima on both sides instead of measuring one container.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 29. Longest Repeating Character Replacement — LC 424, Medium        */
+/* ================================================================== */
+
+const longestRepeatingReplacement = {
+  id: 'longest-repeating-character-replacement',
+  lc: 424,
+  title: 'Longest Repeating Character Replacement',
+  shortTitle: 'Char Replacement',
+  difficulty: 'Medium',
+  topics: ['Sliding Window'],
+  structures: ['String', 'Hash Table'],
+  tags: ['string', 'sliding window', 'hash map', 'frequency'],
+  statement:
+    'You may change at most k characters of a string to any other uppercase letter. Return the length of the longest substring that can be made to consist of one repeated letter by at most k such changes.',
+  sample: {
+    input: { s: 'ABAB', k: 2 },
+    answer: 4,
+    inputText: 's = "ABAB", k = 2',
+    answerText: '4',
+  },
+  expected: 4,
+  complexity: { time: 'O(n)', space: 'O(1)' },
+  code: [
+    'def character_replacement(s, k):',
+    '    count = {}',
+    '    best = l = max_count = 0',
+    '    for r, ch in enumerate(s):',
+    '        count[ch] = count.get(ch, 0) + 1',
+    '        max_count = max(max_count, count[ch])',
+    '        if r - l + 1 - max_count > k:',
+    '            count[s[l]] -= 1',
+    '            l += 1',
+    '        best = max(best, r - l + 1)',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const chars = Array.from(String(sample.input.s));
+    const k = sample.input.k;
+    const n = chars.length;
+    const frames = [];
+    const count = {};
+    const countOrder = [];
+    let l = 0;
+    let maxCount = 0;
+    let best = 0;
+    let bestStart = 0;
+    let bestEnd = -1;
+    let rShown = -1;
+
+    const mapEntries = (activeCh = null, badCh = null) =>
+      countOrder.map((ch) => ({
+        k: ch,
+        v: count[ch],
+        state: ch === badCh ? 'bad' : ch === activeCh ? 'active' : 'idle',
+      }));
+    const windowStates = (rv) =>
+      Array.from({ length: n }, (_, idx) => {
+        if (idx < l) return 'skip';
+        if (idx > rv) return 'idle';
+        if (idx === rv) return 'active';
+        return 'window';
+      });
+
+    const push = (line, note, o = {}) => {
+      const lv = o.l ?? l;
+      const rv = o.r ?? rShown;
+      const ptrItems = [];
+      if (!o.noPtrs) {
+        if (typeof lv === 'number' && lv >= 0 && lv < n) ptrItems.push({ name: 'l', index: lv, tone: 'teal' });
+        if (typeof rv === 'number' && rv >= 0 && rv < n) ptrItems.push({ name: 'r', index: rv, tone: 'accent' });
+      }
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('s', chars, o.states ?? windowStates(typeof rv === 'number' ? rv : -1)),
+          ptrs(n, ptrItems),
+          win(n, o.winL ?? (typeof lv === 'number' ? lv : 0), o.winR ?? (typeof rv === 'number' ? rv : -1), o.winTone ?? 'gold'),
+          mapView('count', o.map ?? mapEntries()),
+          varsView({
+            l: lv,
+            r: rv,
+            ch: o.ch ?? '—',
+            max_count: o.maxCount ?? maxCount,
+            best: o.best ?? best,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'count = {}: no letter has been counted yet; the window will tally the letters currently inside it.');
+    push(3, 'best = l = max_count = 0: the window starts empty, and both the best length and the highest letter count are 0.');
+
+    for (let r = 0; r < n; r++) {
+      rShown = r;
+      const ch = chars[r];
+      count[ch] = (count[ch] ?? 0) + 1;
+      if (!countOrder.includes(ch)) countOrder.push(ch);
+      push(5, `r = ${r}: ch = '${ch}' enters the window, so count['${ch}'] becomes ${count[ch]}; the window covers s[${l}..${r}].`, {
+        ch,
+        map: mapEntries(ch),
+      });
+      const prevMax = maxCount;
+      maxCount = Math.max(maxCount, count[ch]);
+      push(
+        6,
+        `max_count = max(${prevMax}, count['${ch}'] = ${count[ch]}) = ${maxCount}: the most common letter in the window occurs ${maxCount} time${maxCount === 1 ? '' : 's'}.`,
+        { ch, map: mapEntries(ch) }
+      );
+      const winLen = r - l + 1;
+      const over = winLen - maxCount > k;
+      push(
+        7,
+        over
+          ? `window length ${winLen} minus max_count ${maxCount} equals ${winLen - maxCount}, which is greater than k = ${k}: some letters must be replaced, so shrink from the left.`
+          : `window length ${winLen} minus max_count ${maxCount} equals ${winLen - maxCount}, at most k = ${k}: ${k} change${k === 1 ? '' : 's'} or fewer can make the window one letter, so it stays.`,
+        { ch }
+      );
+      if (over) {
+        const leaving = chars[l];
+        const before = count[leaving];
+        count[leaving] -= 1;
+        push(
+          8,
+          `count[s[l]] = count['${leaving}'] drops from ${before} to ${count[leaving]}; max_count is not recomputed downward and stays ${maxCount} as a high-water mark.`,
+          { ch: leaving, map: mapEntries(null, leaving) }
+        );
+        const oldL = l;
+        l += 1;
+        push(
+          9,
+          `l += 1 moves l from ${oldL} to ${l}: the window is now s[${l}..${r}] of length ${r - l + 1}. The stale max_count only makes the bound more permissive, never shorter than best.`,
+          { ch: leaving }
+        );
+      }
+      const len = r - l + 1;
+      const prevBest = best;
+      if (len > best) {
+        best = len;
+        bestStart = l;
+        bestEnd = r;
+      }
+      push(
+        10,
+        `best = max(${prevBest}, r - l + 1 = ${len}) = ${best}. max_count stays a high-water mark (${maxCount}) and the left edge moves at most once per r, so the window never shrinks below the best length.`,
+        { ch }
+      );
+    }
+
+    const finalStates = Array.from({ length: n }, (_, idx) => (idx >= bestStart && idx <= bestEnd ? 'good' : 'dim'));
+    push(
+      11,
+      `Return best = ${best}: the longest window needing at most k = ${k} replacements is s[${bestStart}..${bestEnd}] = "${chars.slice(bestStart, bestEnd + 1).join('')}".`,
+      {
+        l: '—',
+        r: '—',
+        ch: '—',
+        noPtrs: true,
+        states: finalStates,
+        winL: bestStart,
+        winR: bestEnd,
+        winTone: 'teal',
+        v: { l: '—', r: '—', answer: String(best) },
+        finalAnswer: best,
+      }
+    );
+    return frames;
+  },
+  insight:
+    'For a window to become one repeated letter, every character except the most frequent one must change, which costs window length - (count of its most common letter). So the window is valid exactly when that cost is at most k. Grow r, track the highest letter count, and when the cost exceeds k advance l once - the window length then stays put while r moves on, so it never drops below the best length found and max_count can be kept as a high-water mark instead of being recomputed.',
+  ladder: [
+    {
+      label: 'Try every substring and count its letters',
+      complexity: 'O(n² · 26) time · O(1) space',
+      note: 'For each pair of endpoints count the most common letter and test the cost; obviously correct, quadratic.',
+    },
+    {
+      label: 'Sliding window that shrinks with a while loop',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Same counts, but recompute max_count honestly and move l while the cost exceeds k; every index enters and leaves once.',
+    },
+    {
+      label: 'Sliding window with a stale high-water max_count',
+      complexity: 'O(n) time · O(1) space',
+      note: 'Move l at most once per r and never lower max_count; the window stays at the best length seen. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Is keeping a stale max_count really correct?',
+      a: 'Yes for the best-length question. The window length never decreases because each r adds one character and l advances at most once; a stale max_count was actually reached by some earlier window of no greater length, so the length the algorithm reports is always achievable. If you need the exact final window, recompute the maximum or use a while loop while shrinking.',
+    },
+    {
+      q: 'Why is the space complexity O(1) when there is a dictionary?',
+      a: 'The alphabet is fixed: uppercase English letters give at most 26 keys, so the map size is bounded by a constant independent of n. With an arbitrary Unicode alphabet the same code would use O(min(n, alphabet)) space.',
+    },
+    {
+      q: 'How would you also return the substring itself?',
+      a: 'Record the start index and r whenever best improves, then return s[best_start:best_end + 1]. With the stale max_count the recorded window may not be the true maximal one, so for the actual substring prefer the version that recomputes max_count and shrinks with a while loop.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 30. Permutation in String — LC 567, Medium, Sliding Window          */
+/* ================================================================== */
+
+const permutationInString = {
+  id: 'permutation-in-string',
+  lc: 567,
+  title: 'Permutation in String',
+  shortTitle: 'Permutation in S2',
+  difficulty: 'Medium',
+  topics: ['Sliding Window'],
+  structures: ['String', 'Hash Table'],
+  tags: ['string', 'sliding window', 'hash map', 'anagram'],
+  statement:
+    'Given two strings s1 and s2, decide whether s2 contains a contiguous substring that is a permutation of s1 - the same letters with the same counts, in any order.',
+  sample: {
+    input: { s1: 'ab', s2: 'eidbaooo' },
+    answer: true,
+    inputText: 's1 = "ab", s2 = "eidbaooo"',
+    answerText: 'true',
+  },
+  expected: true,
+  complexity: { time: 'O(n + m)', space: 'O(1)' },
+  code: [
+    'def check_inclusion(s1, s2):',
+    '    n, m = len(s1), len(s2)',
+    '    if n > m:',
+    '        return False',
+    '    need = [0] * 26',
+    '    for ch in s1:',
+    '        need[ord(ch) - 97] += 1',
+    '    win = [0] * 26',
+    '    matches = 0',
+    '    for i in range(26):',
+    '        if need[i] == win[i]:',
+    '            matches += 1',
+    '    for r in range(m):',
+    '        i = ord(s2[r]) - 97',
+    '        if win[i] == need[i]:',
+    '            matches -= 1',
+    '        win[i] += 1',
+    '        if win[i] == need[i]:',
+    '            matches += 1',
+    '        if r >= n:',
+    '            j = ord(s2[r - n]) - 97',
+    '            if win[j] == need[j]:',
+    '                matches -= 1',
+    '            win[j] -= 1',
+    '            if win[j] == need[j]:',
+    '                matches += 1',
+    '        if matches == 26:',
+    '            return True',
+    '    return False',
+  ],
+  buildTrace(sample) {
+    const s1 = Array.from(String(sample.input.s1));
+    const s2 = Array.from(String(sample.input.s2));
+    const n = s1.length;
+    const m = s2.length;
+    const frames = [];
+    const need = Array(26).fill(0);
+    const wcnt = Array(26).fill(0);
+    const letters = [];
+    for (const ch of s1) {
+      const idx = ch.charCodeAt(0) - 97;
+      if (need[idx] === 0) letters.push(idx);
+      need[idx] += 1;
+    }
+    let matches = 0;
+    let l = 0;
+
+    const mapEntries = (activeIdx = null) => {
+      const rows = [];
+      for (const idx of letters) {
+        const ch = String.fromCharCode(97 + idx);
+        rows.push({ k: `need ${ch}`, v: need[idx], state: 'idle' });
+        rows.push({
+          k: `win ${ch}`,
+          v: wcnt[idx],
+          state: activeIdx === idx ? 'active' : wcnt[idx] === need[idx] ? 'good' : 'idle',
+        });
+      }
+      return rows;
+    };
+
+    const push = (line, note, o = {}) => {
+      const rShown = o.r === undefined ? null : o.r;
+      const lv = o.l ?? l;
+      const states = o.states ?? s2.map((_, idx) => {
+        if (rShown == null) return 'idle';
+        if (idx === rShown) return 'active';
+        if (idx >= lv && idx < rShown) return 'window';
+        if (idx < lv) return 'skip';
+        return 'idle';
+      });
+      const ptrItems = [];
+      if (rShown != null && lv <= rShown) ptrItems.push({ name: 'l', index: lv, tone: 'teal' });
+      if (rShown != null) ptrItems.push({ name: 'r', index: rShown, tone: 'accent' });
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('s2', s2, states),
+          ptrs(m, ptrItems),
+          win(m, o.winL ?? (rShown == null ? 0 : lv), o.winR ?? (rShown == null ? -1 : rShown), o.winTone ?? 'gold'),
+          mapView('need vs win', o.map ?? mapEntries()),
+          varsView({
+            r: rShown == null ? '—' : rShown,
+            l: lv,
+            ch: o.ch ?? '—',
+            matches,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, `n = len(s1) = ${n} and m = len(s2) = ${m}: a window of length ${n} has to slide across s2 and match s1's letters.`);
+    if (n > m) {
+      push(3, `n = ${n} > m = ${m}: s2 is shorter than s1, so no window of s2 can even hold all the letters of s1.`, {});
+      push(4, `Return False: without room for a length-${n} window there is nothing to check.`, {
+        states: s2.map(() => 'dim'),
+        winL: 0,
+        winR: -1,
+        v: { answer: 'false' },
+        finalAnswer: false,
+      });
+      return frames;
+    }
+
+    push(7, `need counts the letters of s1 = "${s1.join('')}": ${letters.map((idx) => `need['${String.fromCharCode(97 + idx)}'] = ${need[idx]}`).join(', ')}.`, {
+      map: letters.map((idx) => ({ k: `need ${String.fromCharCode(97 + idx)}`, v: need[idx], state: 'idle' })),
+    });
+    for (let i = 0; i < 26; i++) if (need[i] === wcnt[i]) matches += 1;
+    push(12, `win starts at all zeros; counting the 26 letters where need equals win gives matches = ${matches} - the ${matches} letters outside s1 agree at 0 and 0, while its letters still differ.`, {
+      map: mapEntries(),
+    });
+
+    for (let r = 0; r < m; r++) {
+      const ch = s2[r];
+      const idx = ch.charCodeAt(0) - 97;
+      const inS1 = need[idx] > 0;
+      if (wcnt[idx] === need[idx]) matches -= 1;
+      wcnt[idx] += 1;
+      if (wcnt[idx] === need[idx]) matches += 1;
+      push(
+        18,
+        inS1
+          ? `r = ${r}: s2[${r}] = '${ch}' enters; win['${ch}'] becomes ${wcnt[idx]} against need ${need[idx]}, so matches = ${matches}.`
+          : `r = ${r}: s2[${r}] = '${ch}' enters; '${ch}' is not in s1 (need 0), so win['${ch}'] = ${wcnt[idx]} breaks its 0 = 0 agreement: matches = ${matches}.`,
+        { r, ch, map: mapEntries(inS1 ? idx : null) }
+      );
+
+      if (r >= n) {
+        const leftCh = s2[r - n];
+        const jdx = leftCh.charCodeAt(0) - 97;
+        const leftInS1 = need[jdx] > 0;
+        if (wcnt[jdx] === need[jdx]) matches -= 1;
+        wcnt[jdx] -= 1;
+        if (wcnt[jdx] === need[jdx]) matches += 1;
+        l = r - n + 1;
+        push(
+          25,
+          leftInS1
+            ? `s2[${r - n}] = '${leftCh}' leaves; win['${leftCh}'] becomes ${wcnt[jdx]} against need ${need[jdx]}, so matches = ${matches}; l moves to ${l}.`
+            : `s2[${r - n}] = '${leftCh}' leaves; '${leftCh}' is not in s1, so win['${leftCh}'] returns to ${wcnt[jdx]} = need 0: matches = ${matches}; l moves to ${l}.`,
+          { r, ch: leftCh, map: mapEntries(leftInS1 ? jdx : null) }
+        );
+      }
+
+      if (matches === 26) {
+        const windowText = s2.slice(l, r + 1).join('');
+        push(27, `matches = 26: every one of the 26 letters has equal need and win counts, so s2[${l}..${r}] = "${windowText}" is a permutation of s1.`, {
+          r,
+          ch,
+          map: mapEntries(),
+        });
+        push(28, `Return True: the window s2[${l}..${r}] holds exactly the letters of s1 = "${s1.join('')}", so a permutation starts at index ${l}.`, {
+          r,
+          ch,
+          states: s2.map((_, idx) => (idx >= l && idx <= r ? 'good' : 'dim')),
+          winL: l,
+          winR: r,
+          winTone: 'teal',
+          v: { answer: 'true' },
+          finalAnswer: true,
+        });
+        return frames;
+      }
+    }
+
+    push(29, `The window has slid past the end of s2 and matches never reached 26, so no substring of s2 is a permutation of s1: return False.`, {
+      r: null,
+      states: s2.map(() => 'dim'),
+      winL: 0,
+      winR: -1,
+      v: { answer: 'false' },
+      finalAnswer: false,
+    });
+    return frames;
+  },
+  insight:
+    'Any permutation of s1 has the same length n, so only windows of s2 of exactly length n matter. Instead of rebuilding 26 counts per window, keep need for s1, win for the current window, and matches = the number of letters whose two counts agree. Sliding by one position touches only the entering letter and the leaving letter, each changing matches by at most one, so the whole scan costs O(1) work per position; matches == 26 means the window is a permutation.',
+  ladder: [
+    {
+      label: 'Sort every window of length n',
+      complexity: 'O(m · n log n) time · O(n) space',
+      note: 'For each start, sort the window and compare with sorted s1; simple and obviously correct, cubic-ish on long strings.',
+    },
+    {
+      label: 'Compare a Counter for every window',
+      complexity: 'O(m · n) time · O(n) space',
+      note: 'Build 26 counts from scratch for each window; correct, but each slide re-reads all n characters.',
+    },
+    {
+      label: 'Sliding window with a matches counter',
+      complexity: 'O(n + m) time · O(1) space',
+      note: 'Update only the entering and leaving letters and track how many letters agree; O(1) per slide. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why does the code compare matches with 26 instead of with the number of letters in s1?',
+      a: 'Because matches counts all 26 letters, including the ones with need 0. A letter outside s1 that enters the window gives win > 0 while need = 0, so its agreement is lost and matches drops below 26; that is exactly how the code notices extra letters. Comparing with the number of distinct letters in s1 would miss them.',
+    },
+    {
+      q: 'What if s1 contains repeated letters?',
+      a: 'Nothing changes: need holds the multiplicity of each letter, and a window agrees on a letter only when win equals that count. For s1 = "aab" the window must contain exactly two a\'s and one b; the 26-slot comparison enforces that automatically.',
+    },
+    {
+      q: 'How would you return all starting indices of such windows?',
+      a: 'Replace the early return with a collection step: whenever matches == 26, append r - n + 1 (the window start) and keep sliding instead of returning. The rest of the loop, including the leaving update, stays the same.',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 31. Minimum Window Substring — LC 76, Hard, Sliding Window          */
+/* ================================================================== */
+
+const minimumWindowSubstring = {
+  id: 'minimum-window-substring',
+  lc: 76,
+  title: 'Minimum Window Substring',
+  shortTitle: 'Min Window Substring',
+  difficulty: 'Hard',
+  topics: ['Sliding Window'],
+  structures: ['String', 'Hash Table'],
+  tags: ['string', 'sliding window', 'hash map', 'substring'],
+  statement:
+    'Given strings s and t, return the shortest contiguous substring of s that contains every character of t with at least the same multiplicity. If no such substring exists, return the empty string.',
+  sample: {
+    input: { s: 'ADOBECODEBANC', t: 'ABC' },
+    answer: 'BANC',
+    inputText: 's = "ADOBECODEBANC", t = "ABC"',
+    answerText: '"BANC"',
+  },
+  expected: 'BANC',
+  complexity: { time: 'O(n + m)', space: 'O(|t|)' },
+  code: [
+    'def min_window(s, t):',
+    '    need = {}',
+    '    for ch in t:',
+    '        need[ch] = need.get(ch, 0) + 1',
+    '    win = {}',
+    '    got = 0',
+    '    req = len(need)',
+    '    best = ""',
+    '    best_len = len(s) + 1',
+    '    l = 0',
+    '    for r, ch in enumerate(s):',
+    '        win[ch] = win.get(ch, 0) + 1',
+    '        if win[ch] == need.get(ch):',
+    '            got += 1',
+    '        while got == req:',
+    '            if r - l + 1 < best_len:',
+    '                best = s[l:r + 1]',
+    '                best_len = r - l + 1',
+    '            x = s[l]',
+    '            win[x] -= 1',
+    '            if win[x] == need.get(x, 0) - 1:',
+    '                got -= 1',
+    '            l += 1',
+    '    return best',
+  ],
+  buildTrace(sample) {
+    const chars = Array.from(String(sample.input.s));
+    const tChars = Array.from(String(sample.input.t));
+    const n = chars.length;
+    const frames = [];
+    const need = {};
+    const needOrder = [];
+    for (const ch of tChars) {
+      if (!Object.prototype.hasOwnProperty.call(need, ch)) {
+        need[ch] = 0;
+        needOrder.push(ch);
+      }
+      need[ch] += 1;
+    }
+    const req = needOrder.length;
+    const wcnt = {};
+    for (const ch of needOrder) wcnt[ch] = 0;
+    let got = 0;
+    let best = '';
+    let bestLen = n + 1;
+    let bestStart = -1;
+    let bestEnd = -1;
+    let l = 0;
+
+    const mapEntries = (activeCh = null) => {
+      const rows = [];
+      for (const ch of needOrder) {
+        rows.push({ k: `need ${ch}`, v: need[ch], state: 'idle' });
+        rows.push({
+          k: `win ${ch}`,
+          v: wcnt[ch],
+          state: ch === activeCh ? 'active' : wcnt[ch] >= need[ch] ? 'good' : 'idle',
+        });
+      }
+      return rows;
+    };
+
+    const push = (line, note, o = {}) => {
+      const rShown = o.r === undefined ? null : o.r;
+      const lv = o.l ?? l;
+      const states = o.states ?? chars.map((_, idx) => {
+        if (rShown == null) return 'idle';
+        if (idx === rShown) return 'active';
+        if (idx >= lv && idx < rShown) return 'window';
+        if (idx < lv) return 'skip';
+        return 'idle';
+      });
+      const ptrItems = [];
+      if (rShown != null) {
+        if (lv <= rShown && lv < n) ptrItems.push({ name: 'l', index: lv, tone: 'teal' });
+        ptrItems.push({ name: 'r', index: rShown, tone: 'accent' });
+      }
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('s', chars, states),
+          ptrs(n, ptrItems),
+          win(n, o.winL ?? (rShown == null ? 0 : lv), o.winR ?? (rShown == null ? -1 : rShown), o.winTone ?? 'gold'),
+          mapView('need vs win', o.map ?? mapEntries(o.activeCh ?? null)),
+          varsView({
+            r: rShown == null ? '—' : rShown,
+            ch: o.ch ?? '—',
+            got: o.got ?? got,
+            l: lv,
+            best: best === '' ? '""' : JSON.stringify(best),
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(2, 'need = {}: start with an empty requirement map that will count how many of each letter t needs.', {});
+    push(
+      4,
+      `Scan t = "${tChars.join('')}": ${needOrder.map((ch) => `need['${ch}'] = ${need[ch]}`).join(', ')}; req = ${req} distinct letter${req === 1 ? '' : 's'} must be covered.`,
+      { map: needOrder.map((ch) => ({ k: `need ${ch}`, v: need[ch], state: 'idle' })) }
+    );
+    push(
+      10,
+      `win starts empty and got = 0; req = ${req}; best = "" and best_len = len(s) + 1 = ${bestLen}; l = 0, so the window will start at the first character.`,
+      { map: mapEntries() }
+    );
+
+    for (let r = 0; r < n; r++) {
+      const ch = chars[r];
+      const inNeed = Object.prototype.hasOwnProperty.call(need, ch);
+      wcnt[ch] = (wcnt[ch] ?? 0) + 1;
+      if (inNeed) {
+        if (wcnt[ch] === need[ch]) got += 1;
+        push(
+          13,
+          wcnt[ch] === need[ch]
+            ? `r = ${r}: s[${r}] = '${ch}' enters; win['${ch}'] = ${wcnt[ch]} reaches need['${ch}'] = ${need[ch]}, so got = ${got} of ${req}.`
+            : wcnt[ch] > need[ch]
+              ? `r = ${r}: s[${r}] = '${ch}' enters; win['${ch}'] = ${wcnt[ch]} is already above need['${ch}'] = ${need[ch]}, so got stays ${got} of ${req}.`
+              : `r = ${r}: s[${r}] = '${ch}' enters; win['${ch}'] = ${wcnt[ch]} is below need['${ch}'] = ${need[ch]}, so got stays ${got} of ${req}.`,
+          { r, ch, activeCh: ch }
+        );
+      } else {
+        push(13, `r = ${r}: s[${r}] = '${ch}' enters; '${ch}' is not in need, so it is tracked in win but got stays ${got} of ${req}.`, {
+          r,
+          ch,
+        });
+      }
+
+      while (got === req) {
+        const len = r - l + 1;
+        const sub = chars.slice(l, r + 1).join('');
+        const shorter = len < bestLen;
+        push(
+          16,
+          shorter
+            ? `Window s[${l}..${r}] = "${sub}" has length ${len} < best_len = ${bestLen}: it covers t and is the shortest so far.`
+            : `Window s[${l}..${r}] = "${sub}" has length ${len}, not shorter than best_len = ${bestLen}: best stays ${best === '' ? '""' : `"${best}"`}.`,
+          { r, ch }
+        );
+        if (shorter) {
+          best = sub;
+          bestLen = len;
+          bestStart = l;
+          bestEnd = r;
+          push(17, `best = s[${l}:${r + 1}] = "${sub}" and best_len = ${len}: remember this window before shrinking, since a shorter one may follow.`, {
+            r,
+            ch,
+          });
+        }
+        const x = chars[l];
+        const xInNeed = Object.prototype.hasOwnProperty.call(need, x);
+        wcnt[x] -= 1;
+        const drops = xInNeed && wcnt[x] < need[x];
+        if (drops) got -= 1;
+        const oldL = l;
+        l += 1;
+        push(
+          21,
+          !xInNeed
+            ? `Remove s[${oldL}] = '${x}': '${x}' is not in need, so win['${x}'] drops to ${wcnt[x]} and got stays ${got}; l moves to ${l}.`
+            : drops
+              ? `Remove s[${oldL}] = '${x}': win['${x}'] drops to ${wcnt[x]}, below need['${x}'] = ${need[x]}, so got = ${got}; l moves to ${l} and the window no longer covers t.`
+              : `Remove s[${oldL}] = '${x}': win['${x}'] drops to ${wcnt[x]}, still at least need['${x}'] = ${need[x]}, so got stays ${got}; l moves to ${l} and the window still covers t.`,
+          { r, ch: x, activeCh: xInNeed ? x : null }
+        );
+      }
+    }
+
+    const found = best !== '';
+    const finalStates = chars.map((_, idx) => (found && idx >= bestStart && idx <= bestEnd ? 'good' : 'dim'));
+    if (found) {
+      push(24, `The scan is over; return best = "${best}", the shortest window covering t, found at indices ${bestStart}-${bestEnd}.`, {
+        l: '—',
+        r: null,
+        ch: '—',
+        states: finalStates,
+        winL: bestStart,
+        winR: bestEnd,
+        winTone: 'teal',
+        v: { l: '—', best: JSON.stringify(best), answer: JSON.stringify(best) },
+        finalAnswer: best,
+      });
+    } else {
+      push(24, `The scan is over and no window covered every letter of t, so best stays "" - return the empty string.`, {
+        l: '—',
+        r: null,
+        ch: '—',
+        states: finalStates,
+        winL: 0,
+        winR: -1,
+        v: { l: '—', best: '""', answer: '""' },
+        finalAnswer: '',
+      });
+    }
+    return frames;
+  },
+  insight:
+    'Grow the right edge until the window covers all of t, then shrink the left edge as far as possible while coverage holds - every window passed along the way that still covers t is a candidate, and the last one before coverage breaks is the shortest window ending at that r. Once coverage breaks, only a further r can restore it. Each index is added and removed at most once, so the scan is O(n + m) time with O(|t|) space.',
+  ladder: [
+    {
+      label: 'Check every substring',
+      complexity: 'O(n² · (n + m)) time · O(n + m) space',
+      note: 'For each pair of endpoints count letters and test coverage; correct by definition and far too slow.',
+    },
+    {
+      label: 'Binary search on the window length',
+      complexity: 'O((n + m) log n) time · O(|t|) space',
+      note: 'Feasibility is monotone in the length, so binary-search the smallest length that has a covering window; neat, but more moving parts.',
+    },
+    {
+      label: 'Expand right, shrink left while covered',
+      complexity: 'O(n + m) time · O(|t|) space',
+      note: 'One pass with got/req and a best record; every index enters and leaves at most once. Traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why does the shrink loop test got == req and not compare the whole maps?',
+      a: 'got counts the distinct letters of t whose win count has reached need. A window covers t exactly when every required letter is satisfied, which is got == req. Checking two hash maps each step would be O(|t|) per step; the counter makes it O(1).',
+    },
+    {
+      q: 'How does the code handle repeated letters in t?',
+      a: 'need stores multiplicities, and got increments only when win[letter] first reaches need[letter]; extra copies leave got unchanged. On removal, got decreases only when win drops from need to need - 1 - the line win[x] == need.get(x, 0) - 1 - so extra copies are consumed silently.',
+    },
+    {
+      q: 'What if s is shorter than t, or no window works?',
+      a: 'The scan simply never reaches got == req, best stays "", best_len stays len(s) + 1, and the function returns the empty string. No special case is needed; the empty result is the same signal LeetCode expects for "no such window".',
+    },
+  ],
+};
+
+/* ================================================================== */
+/* 32. Sliding Window Maximum — LC 239, Hard, Monotonic deque          */
+/* ================================================================== */
+
+const slidingWindowMaximum = {
+  id: 'sliding-window-maximum',
+  lc: 239,
+  title: 'Sliding Window Maximum',
+  shortTitle: 'Sliding Window Max',
+  difficulty: 'Hard',
+  topics: ['Monotonic Stack', 'Sliding Window'],
+  structures: ['Array', 'Heap', 'Queue', 'Stack'],
+  tags: ['array', 'sliding window', 'deque', 'monotonic queue', 'heap'],
+  statement:
+    'Given an array and a window size k, return the maximum of every contiguous window of length k, from left to right. The window slides one position at a time.',
+  sample: {
+    input: { nums: [1, 3, -1, -3, 5, 3, 6, 7], k: 3 },
+    answer: [3, 3, 5, 5, 6, 7],
+    inputText: 'nums = [1,3,-1,-3,5,3,6,7], k = 3',
+    answerText: '[3, 3, 5, 5, 6, 7]',
+  },
+  expected: [3, 3, 5, 5, 6, 7],
+  complexity: { time: 'O(n)', space: 'O(k)' },
+  code: [
+    'def max_sliding_window(nums, k):',
+    '    from collections import deque',
+    '    dq = deque()',
+    '    out = []',
+    '    for i, x in enumerate(nums):',
+    '        while dq and nums[dq[-1]] <= x:',
+    '            dq.pop()',
+    '        dq.append(i)',
+    '        if dq[0] <= i - k:',
+    '            dq.popleft()',
+    '        if i >= k - 1:',
+    '            out.append(nums[dq[0]])',
+    '    return out',
+  ],
+  buildTrace(sample) {
+    const nums = sample.input.nums;
+    const k = sample.input.k;
+    const n = nums.length;
+    const frames = [];
+    const dq = []; // indices, front -> back, values strictly decreasing
+    const out = [];
+
+    const push = (line, note, o = {}) => {
+      const iShown = o.i ?? null;
+      const front = dq.length ? dq[0] : null;
+      const states = nums.map((_, idx) => {
+        if (o.final) return idx >= n - k && idx <= n - 1 ? 'good' : 'dim';
+        if (iShown == null) return 'idle';
+        const start = Math.max(0, iShown - k + 1);
+        if (idx < start) return 'skip';
+        if (idx > iShown) return 'idle';
+        if (idx === iShown) return 'active';
+        return 'window';
+      });
+      const ptrItems = [];
+      if (iShown != null) ptrItems.push({ name: 'i', index: iShown, tone: 'accent' });
+      const items = o.deque ?? dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : 'idle' }));
+      const frame = {
+        line,
+        note,
+        views: [
+          arr('nums', nums, states),
+          ptrs(n, ptrItems),
+          win(n, o.winL ?? (iShown == null ? 0 : Math.max(0, iShown - k + 1)), o.winR ?? (iShown == null ? -1 : iShown), o.winTone ?? 'gold'),
+          dequeView(items, k, 'deque (indices)'),
+          varsView({
+            i: iShown == null ? '—' : iShown,
+            x: o.x == null ? '—' : o.x,
+            front: front == null ? '—' : front,
+            out: `[${out.join(', ')}]`,
+            answer: '—',
+            ...(o.v ?? {}),
+          }),
+        ],
+      };
+      if (o.finalAnswer !== undefined) {
+        frame.final = true;
+        frame.answer = o.finalAnswer;
+      }
+      frames.push(frame);
+    };
+
+    push(3, 'dq = deque(): the monotonic deque of indices starts empty. Its front will always hold the index of the current window maximum.');
+    push(4, 'out = []: no window is complete yet. Each index is appended once and removed at most once, so the total work stays linear.', {});
+
+    for (let i = 0; i < n; i++) {
+      const x = nums[i];
+      while (dq.length && nums[dq[dq.length - 1]] <= x) {
+        const p = dq.pop();
+        push(7, `nums[${p}] = ${nums[p]} <= x = ${x}, so index ${p} can never be a window maximum again: dq.pop() removes it.`, {
+          i,
+          x,
+          deque: dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : 'idle' })),
+        });
+      }
+      const before = dq.slice();
+      dq.push(i);
+      push(
+        8,
+        before.length === 0
+          ? `dq is empty after the pops, so append index ${i} (x = ${x}); dq = [${i}], still decreasing in value from front to back.`
+          : `nums[${before[before.length - 1]}] = ${nums[before[before.length - 1]]} > x = ${x}, so the decreasing order holds; append index ${i}, giving dq = [${dq.join(', ')}].`,
+        {
+          i,
+          x,
+          deque: dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : pos === dq.length - 1 ? 'active' : 'idle' })),
+        }
+      );
+      if (dq[0] <= i - k) {
+        const oldFront = dq.shift();
+        push(10, `dq[0] = ${oldFront} <= i - k = ${i} - ${k} = ${i - k}, so index ${oldFront} has slid out of the window: popleft leaves dq = [${dq.join(', ')}].`, {
+          i,
+          x,
+          deque: dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : 'idle' })),
+        });
+      } else {
+        push(9, `dq[0] = ${dq[0]} > i - k = ${i} - ${k} = ${i - k}, so the front index is still inside the window [${Math.max(0, i - k + 1)}..${i}].`, {
+          i,
+          x,
+          deque: dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : 'idle' })),
+        });
+      }
+      if (i >= k - 1) {
+        out.push(nums[dq[0]]);
+        push(12, `i = ${i} >= k - 1 = ${k - 1}: the window is full, and nums[dq[0]] = nums[${dq[0]}] = ${nums[dq[0]]} is its maximum; out = [${out.join(', ')}].`, {
+          i,
+          x,
+          deque: dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : 'idle' })),
+        });
+      } else {
+        push(11, `i = ${i} < k - 1 = ${k - 1}: fewer than k elements have been seen, so no window is complete and out stays [].`, {
+          i,
+          x,
+          deque: dq.map((idx, pos) => ({ v: idx, state: pos === 0 ? 'good' : 'idle' })),
+        });
+      }
+    }
+
+    push(13, `Return out = [${out.join(', ')}]: each of the ${out.length} windows of size k = ${k} contributed its maximum.`, {
+      final: true,
+      winL: n - k,
+      winR: n - 1,
+      winTone: 'teal',
+      deque: dq.map((idx) => ({ v: idx, state: 'good' })),
+      v: { i: '—', x: '—', out: `[${out.join(', ')}]`, answer: `[${out.join(', ')}]`, front: dq.length ? dq[0] : '—' },
+      finalAnswer: out.slice(),
+    });
+    return frames;
+  },
+  insight:
+    'The deque keeps only indices that can still become a maximum: values decrease from front to back, so the front is always the largest value in the window. When a new value arrives, every smaller-or-equal index at the back is dominated - the newcomer is both larger and newer, so it outlives them - and is popped. Indices leave from the front only when they fall out of the window. Each index is pushed once and popped once, so the whole pass is O(n) time and O(k) space.',
+  ladder: [
+    {
+      label: 'Rescan each window',
+      complexity: 'O(n · k) time · O(1) space',
+      note: 'For every window of length k take max(nums[start:start + k]); correct and simple, and quadratic when k is large.',
+    },
+    {
+      label: 'Max-heap of (value, index)',
+      complexity: 'O(n log k) time · O(k) space',
+      note: 'Push each element and lazily discard heap tops whose index has left the window; O(log k) per element and easy to reason about.',
+    },
+    {
+      label: 'Monotonic deque of indices',
+      complexity: 'O(n) time · O(k) space',
+      note: 'Pop dominated values from the back, expire from the front, read the max at dq[0]; the version traced above.',
+    },
+  ],
+  followUps: [
+    {
+      q: 'Why pop with <= x instead of < x?',
+      a: 'With <=, equal values also leave the deque, so the newest copy survives longest and the front can never be an older equal that expires sooner. Strict < also gives correct maxima, but the deque can hold duplicate values and the window-expiry check has to clean up more often.',
+    },
+    {
+      q: 'Why is each index pushed and popped at most once?',
+      a: 'An index enters at the back exactly when its position i is processed. It leaves either from the back (popped by a later, at-least-as-large value) or from the front (when it slides out of the window); the two removal paths never touch the same index twice, so amortized work per iteration is O(1).',
+    },
+    {
+      q: 'What changes if the window maximum is needed for an online stream?',
+      a: 'Nothing: this deque algorithm is already online. Feed values one at a time, and after each arrival pop the back, append, expire the front, and once k items have arrived read nums[dq[0]] - O(1) amortized per arriving element with O(k) memory.',
+    },
+  ],
+};
+
 /* ------------------------------------------------------------------ */
 /* Exports                                                            */
 /* ------------------------------------------------------------------ */
@@ -3885,6 +6727,19 @@ export const PROBLEMS = [
   numberOfIslands,
   coinChange,
   maximumDepth,
+  containsDuplicate,
+  groupAnagrams,
+  topKFrequent,
+  validSudoku,
+  encodeDecode,
+  longestConsecutive,
+  validPalindrome,
+  twoSumII,
+  trappingRainWater,
+  longestRepeatingReplacement,
+  permutationInString,
+  minimumWindowSubstring,
+  slidingWindowMaximum,
 ];
 
 const byId = new Map(PROBLEMS.map((p) => [p.id, p]));

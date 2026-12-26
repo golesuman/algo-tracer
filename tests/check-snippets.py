@@ -150,6 +150,119 @@ CASES = {
         ("max_depth(build_tree([1, 2, None, 3]))", 3, "left-skewed chain"),
         ("max_depth(build_tree([1, 2, 3, 4, 5, 6, 7]))", 3, "perfect tree"),
     ],
+    "contains-duplicate": [
+        ("contains_duplicate([1, 2, 3, 1])", True, "sample"),
+        ("contains_duplicate([1, 2, 3, 4])", False, "all distinct"),
+        ("contains_duplicate([1])", False, "single element"),
+        ("contains_duplicate([2, 2])", True, "adjacent pair"),
+    ],
+    "group-anagrams": [
+        (
+            "group_anagrams(['eat', 'tea', 'tan', 'ate', 'nat', 'bat'])",
+            [["eat", "tea", "ate"], ["tan", "nat"], ["bat"]],
+            "sample",
+        ),
+        ("group_anagrams(['eat', 'tea', 'ate'])", [["eat", "tea", "ate"]], "single group"),
+        ("group_anagrams([''])", [[""]], "one empty word"),
+        ("group_anagrams(['a'])", [["a"]], "one word"),
+    ],
+    "top-k-frequent-elements": [
+        ("top_k_frequent([1, 1, 1, 2, 2, 3], 2)", [1, 2], "sample"),
+        ("top_k_frequent([1], 1)", [1], "single element"),
+        ("top_k_frequent([2, 2, 1, 1, 1, 3], 2)", [1, 2], "most frequent is not the first seen"),
+        ("top_k_frequent([4, 4, 4, 4], 1)", [4], "one value only"),
+    ],
+    "valid-sudoku": [
+        (
+            "is_valid_sudoku(['53..7....', '6..195...', '.98....6.', '8...6...3', '4..8.3..1', "
+            "'7...2...6', '.6....28.', '...419..5', '....8..79'])",
+            True,
+            "sample",
+        ),
+        (
+            "is_valid_sudoku(['535.7....', '6..195...', '.98....6.', '8...6...3', '4..8.3..1', "
+            "'7...2...6', '.6....28.', '...419..5', '....8..79'])",
+            False,
+            "duplicate 5 in row 0",
+        ),
+        (
+            "is_valid_sudoku(['53..7....', '68.195...', '.98....6.', '8...6...3', '4..8.3..1', "
+            "'7...2...6', '.6....28.', '...419..5', '....8..79'])",
+            False,
+            "duplicate 8 in the top-left box",
+        ),
+        ("is_valid_sudoku(['.' * 9 for _ in range(9)])", True, "empty board"),
+    ],
+    "encode-and-decode-strings": [
+        (
+            "encode(['lint', 'code', 'love', 'you'])",
+            "4#lint4#code4#love3#you",
+            "sample encode",
+        ),
+        (
+            "decode(encode(['lint', 'code', 'love', 'you']))",
+            ["lint", "code", "love", "you"],
+            "sample round trip",
+        ),
+        ("decode(encode(['']))", [""], "empty word round trip"),
+        ("decode(encode(['a#b', '#4', '']))", ["a#b", "#4", ""], "words containing # and digits"),
+        ("encode([])", "", "empty list encodes to empty string"),
+        ("decode('')", [], "empty string decodes to empty list"),
+    ],
+    "longest-consecutive-sequence": [
+        ("longest_consecutive([100, 4, 200, 1, 3, 2])", 4, "sample"),
+        ("longest_consecutive([0, 3, 7, 2, 5, 8, 4, 6, 0, 1])", 9, "duplicate zero, run 0..8"),
+        ("longest_consecutive([])", 0, "empty list"),
+        ("longest_consecutive([5])", 1, "single element"),
+        ("longest_consecutive([1, 2, 0, 1])", 3, "duplicates inside a run"),
+    ],
+    "valid-palindrome": [
+        ("is_palindrome('A man, a plan, a canal: Panama')", True, "sample"),
+        ("is_palindrome('race a car')", False, "inner mismatch"),
+        ("is_palindrome('')", True, "empty string"),
+        ("is_palindrome('.,')", True, "no alphanumerics at all"),
+        ("is_palindrome('0P')", False, "digit versus letter"),
+    ],
+    "two-sum-ii": [
+        ("two_sum([2, 7, 11, 15], 9)", [1, 2], "sample, 1-indexed"),
+        ("two_sum([2, 7, 11, 15], 18)", [2, 3], "pair in the middle"),
+        ("two_sum([-1, 0], -1)", [1, 2], "two elements, negative"),
+        ("two_sum([-3, -2, 0, 4], 1)", [1, 4], "negatives and zero"),
+    ],
+    "trapping-rain-water": [
+        ("trap([0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1])", 6, "sample"),
+        ("trap([4, 2, 0, 3, 2, 5])", 9, "four water bars"),
+        ("trap([])", 0, "empty list"),
+        ("trap([5])", 0, "single bar"),
+        ("trap([3, 3, 3])", 0, "flat bars trap nothing"),
+    ],
+    "longest-repeating-character-replacement": [
+        ("character_replacement('ABAB', 2)", 4, "sample"),
+        ("character_replacement('AABABBA', 1)", 4, "stale max_count and shrink"),
+        ("character_replacement('A', 0)", 1, "single character"),
+        ("character_replacement('ABCD', 0)", 1, "no replacements allowed"),
+        ("character_replacement('AAAA', 0)", 4, "already one letter"),
+    ],
+    "permutation-in-string": [
+        ("check_inclusion('ab', 'eidbaooo')", True, "sample"),
+        ("check_inclusion('ab', 'eidboaoo')", False, "no matching window"),
+        ("check_inclusion('adc', 'dcda')", True, "permutation shifted by one"),
+        ("check_inclusion('a', '')", False, "s2 shorter than s1"),
+        ("check_inclusion('a', 'a')", True, "single character"),
+    ],
+    "minimum-window-substring": [
+        ("min_window('ADOBECODEBANC', 'ABC')", "BANC", "sample"),
+        ("min_window('a', 'b')", "", "no valid window"),
+        ("min_window('a', 'a')", "a", "single character"),
+        ("min_window('ab', 'b')", "b", "shortest window is at the end"),
+        ("min_window('aa', 'aa')", "aa", "multiplicity matters"),
+    ],
+    "sliding-window-maximum": [
+        ("max_sliding_window([1, 3, -1, -3, 5, 3, 6, 7], 3)", [3, 3, 5, 5, 6, 7], "sample"),
+        ("max_sliding_window([1, 3, -1], 1)", [1, 3, -1], "k = 1"),
+        ("max_sliding_window([9, 8, 7, 6], 2)", [9, 8, 7], "falling input, front eviction"),
+        ("max_sliding_window([1, 3, -1], 3)", [3], "k equals the array length"),
+    ],
 }
 
 # Execution-only preludes: the snippet is compiled on its own (py_compile), then

@@ -171,12 +171,23 @@ function buildStack() {
   const empty = h('div', 'stack-empty', 'empty');
   zone.append(body, empty);
   root.append(labelEl, zone);
-  const rows = []; // bottom -> top (DOM order; CSS uses column-reverse)
+  let rows = []; // bottom -> top (DOM order; CSS uses column-reverse), or left -> right in `row` mode
   let slots = 0;
+  let rowMode = null;
 
   return {
     el: root,
     update(view) {
+      // `row: true` lays the same stack primitive out left to right: a deque strip
+      // whose first item is the front (head) and last item is the back (tail).
+      const isRow = view.row === true;
+      if (rowMode !== isRow) {
+        rowMode = isRow;
+        rows = [];
+        body.replaceChildren();
+        body.classList.toggle('is-row', isRow);
+        root.classList.toggle('stack-row-mode', isRow);
+      }
       labelEl.textContent = view.label || 'stack';
       if (slots !== view.slots) {
         slots = view.slots;
@@ -186,7 +197,7 @@ function buildStack() {
       while (rows.length < n) {
         const row = h('div', 'stack-row');
         const cell = h('div', 'stack-cell');
-        const top = h('span', 'stack-top', '← top');
+        const top = h('span', 'stack-top', isRow ? '' : '← top');
         row.append(cell, top);
         body.appendChild(row);
         rows.push({ row, cell, top });
@@ -197,7 +208,7 @@ function buildStack() {
         const text = String(it.v);
         if (cell.textContent !== text) cell.textContent = text;
         setState(cell, it.state);
-        top.style.visibility = i === n - 1 ? 'visible' : 'hidden';
+        top.style.visibility = !isRow && i === n - 1 ? 'visible' : 'hidden';
       });
       empty.hidden = n > 0;
     },
@@ -472,6 +483,7 @@ function buildGrid() {
     cols = view.cols;
     board.replaceChildren();
     board.style.setProperty('--cols', cols);
+    board.dataset.cols = String(cols);
     cells = [];
     for (let r = 0; r < rows; r++) {
       const rowCells = [];

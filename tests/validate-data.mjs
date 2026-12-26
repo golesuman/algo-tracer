@@ -43,11 +43,28 @@ const EXPECTED = {
   'number-of-islands': 3,
   'coin-change': 3,
   'maximum-depth': 3,
+  'contains-duplicate': true,
+  'group-anagrams': [
+    ['eat', 'tea', 'ate'],
+    ['tan', 'nat'],
+    ['bat'],
+  ],
+  'top-k-frequent-elements': [1, 2],
+  'valid-sudoku': true,
+  'encode-and-decode-strings': ['lint', 'code', 'love', 'you'],
+  'longest-consecutive-sequence': 4,
+  'valid-palindrome': true,
+  'two-sum-ii': [1, 2],
+  'trapping-rain-water': 6,
+  'longest-repeating-character-replacement': 4,
+  'permutation-in-string': true,
+  'minimum-window-substring': 'BANC',
+  'sliding-window-maximum': [3, 3, 5, 5, 6, 7],
 };
 
 const MAP_STATES = ['idle', 'active', 'good', 'bad', 'window'];
 const LIST_NODE_STATES = ['idle', 'active', 'good'];
-const BAR_STATES = ['idle', 'incoming', 'window', 'merged'];
+const BAR_STATES = ['idle', 'incoming', 'window', 'merged', 'water'];
 const STACK_STATES = ['idle', 'active', 'good', 'window'];
 const MIN_FRAMES = 5;
 const MAX_FRAMES = 60;
@@ -74,6 +91,18 @@ function deepEqual(a, b) {
     return ka.length === kb.length && ka.every((k) => deepEqual(a[k], b[k]));
   }
   return false;
+}
+
+// group-anagrams is judged as a set of groups: the order of the groups and the
+// order of the words inside each group do not matter, only the grouping.
+function canonicalGroups(value) {
+  if (!Array.isArray(value)) return null;
+  const groups = value.map((g) => (Array.isArray(g) ? g.slice().sort() : g));
+  groups.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return groups;
+}
+function sameAnswer(id, a, b) {
+  return id === 'group-anagrams' ? deepEqual(canonicalGroups(a), canonicalGroups(b)) : deepEqual(a, b);
 }
 
 /* ------------------------------------------------------------------ */
@@ -138,6 +167,7 @@ function checkView(v, where) {
     }
     case 'stack': {
       if (v.label !== undefined && !nonEmpty(v.label)) fail(where, 'stack.label must be a non-empty string when present');
+      if (v.row !== undefined && typeof v.row !== 'boolean') fail(where, 'stack.row must be a boolean when present');
       if (!isInt(v.slots) || v.slots < 1) fail(where, 'stack.slots must be a positive integer');
       if (!Array.isArray(v.items)) return fail(where, 'stack.items must be an array'), { lane: null };
       if (isInt(v.slots) && v.items.length > v.slots) fail(where, `stack has ${v.items.length} items but only ${v.slots} slots`);
@@ -203,7 +233,7 @@ function checkView(v, where) {
       if (!isInt(v.rows) || v.rows < 1 || !isInt(v.cols) || v.cols < 1) {
         return fail(where, `grid.rows/cols must be positive integers (got ${v.rows}, ${v.cols})`), { lane: null };
       }
-      if (v.rows > 8 || v.cols > 8) fail(where, `grid ${v.rows}x${v.cols} is larger than the stage allows (8x8)`);
+      if (v.rows > 9 || v.cols > 9) fail(where, `grid ${v.rows}x${v.cols} is larger than the stage allows (9x9)`);
       if (!Array.isArray(v.cells) || v.cells.length !== v.rows) {
         return fail(where, `grid.cells must have ${v.rows} rows`), { lane: null };
       }
@@ -319,7 +349,7 @@ function checkView(v, where) {
         if (names.has(it.name)) fail(where, `vars has duplicate name ${JSON.stringify(it.name)}`);
         names.add(it.name);
         if (typeof it.value !== 'string') fail(where, `vars.items[${i}].value must be a string (got ${typeof it.value})`);
-        if (it.value.length > 32) fail(where, `vars.items[${i}].value is too long for a chip (${it.value.length} chars)`);
+        if (it.value.length > 48) fail(where, `vars.items[${i}].value is too long for a chip (${it.value.length} chars)`);
         if (it.state !== undefined && !MAP_STATES.includes(it.state)) fail(where, `vars.items[${i}].state is not known`);
       });
       return { lane: null };
@@ -512,8 +542,8 @@ function checkTrace(p, opts = {}) {
 
   if (checkCatalogueFields) {
     if (p.expected === undefined) fail(W, 'missing `expected`');
-    if (!deepEqual(p.expected, truth)) fail(W, `expected ${JSON.stringify(p.expected)} does not match the brief's answer ${JSON.stringify(truth)}`);
-    if (!deepEqual(p.sample.answer, truth)) fail(W, `sample.answer ${JSON.stringify(p.sample.answer)} does not match the brief's answer ${JSON.stringify(truth)}`);
+    if (!sameAnswer(p.id, p.expected, truth)) fail(W, `expected ${JSON.stringify(p.expected)} does not match the brief's answer ${JSON.stringify(truth)}`);
+    if (!sameAnswer(p.id, p.sample.answer, truth)) fail(W, `sample.answer ${JSON.stringify(p.sample.answer)} does not match the brief's answer ${JSON.stringify(truth)}`);
   }
 
   let kindSeq = null;
@@ -587,7 +617,7 @@ function checkTrace(p, opts = {}) {
   if (last) {
     if (last.final !== true) fail(W, 'the last frame must be marked final: true');
     if (last.answer === undefined) fail(W, 'the last frame must carry the computed `answer`');
-    else if (!deepEqual(last.answer, truth)) {
+    else if (!sameAnswer(p.id, last.answer, truth)) {
       fail(W, `the trace computed answer ${JSON.stringify(last.answer)} but the expected answer is ${JSON.stringify(truth)}`);
     }
     frames.slice(0, -1).forEach((f, i) => {
@@ -598,8 +628,20 @@ function checkTrace(p, opts = {}) {
     const varsViews = last.views.filter((v) => isObj(v) && v.kind === 'vars');
     const answerItem = varsViews.flatMap((v) => v.items).find((it) => it.name === 'answer');
     if (!answerItem) fail(W, 'the final frame needs an `answer` chip in its vars view');
-    else if (norm(answerItem.value) !== norm(JSON.stringify(truth))) {
-      fail(W, `the final answer chip reads ${JSON.stringify(answerItem.value)} but the expected answer is ${JSON.stringify(truth)}`);
+    else {
+      let chipOk;
+      if (p.id === 'group-anagrams') {
+        try {
+          chipOk = sameAnswer(p.id, JSON.parse(answerItem.value), truth);
+        } catch {
+          chipOk = false;
+        }
+      } else {
+        chipOk = norm(answerItem.value) === norm(JSON.stringify(truth));
+      }
+      if (!chipOk) {
+        fail(W, `the final answer chip reads ${JSON.stringify(answerItem.value)} but the expected answer is ${JSON.stringify(truth)}`);
+      }
     }
   }
 
@@ -738,6 +780,74 @@ const ALTERNATES = [
     expected: 3,
     why: 'left-skewed chain',
   },
+  // contains-duplicate: the loop falling through to False
+  { id: 'contains-duplicate', input: { nums: [1, 2, 3, 4] }, expected: false, why: 'all distinct, no early return' },
+  // group-anagrams: a single group, judged as a set of groups
+  { id: 'group-anagrams', input: { strs: ['eat', 'tea', 'ate'] }, expected: [['eat', 'tea', 'ate']], why: 'one group only' },
+  // top-k-frequent-elements: a single element
+  { id: 'top-k-frequent-elements', input: { nums: [1], k: 1 }, expected: [1], why: 'single element, k = 1' },
+  // valid-sudoku: the two early-exit paths (row duplicate, box duplicate)
+  {
+    id: 'valid-sudoku',
+    input: {
+      board: [
+        '535.7....',
+        '6..195...',
+        '.98....6.',
+        '8...6...3',
+        '4..8.3..1',
+        '7...2...6',
+        '.6....28.',
+        '...419..5',
+        '....8..79',
+      ],
+    },
+    expected: false,
+    why: 'duplicate 5 in row 0 returns False',
+  },
+  {
+    id: 'valid-sudoku',
+    input: {
+      board: [
+        '53..7....',
+        '68.195...',
+        '.98....6.',
+        '8...6...3',
+        '4..8.3..1',
+        '7...2...6',
+        '.6....28.',
+        '...419..5',
+        '....8..79',
+      ],
+    },
+    expected: false,
+    why: 'duplicate 8 in the top-left box returns False',
+  },
+  // encode-and-decode-strings: the empty string round-trips through "0#"
+  { id: 'encode-and-decode-strings', input: { strs: [''] }, expected: [''], why: 'empty word encodes as 0#' },
+  // longest-consecutive-sequence: duplicate zero, longest run 0..8
+  {
+    id: 'longest-consecutive-sequence',
+    input: { nums: [0, 3, 7, 2, 5, 8, 4, 6, 0, 1] },
+    expected: 9,
+    why: 'duplicate 0 ignored, run 0..8',
+  },
+  // valid-palindrome: an inner mismatch stops the scan
+  { id: 'valid-palindrome', input: { s: 'race a car' }, expected: false, why: 'e vs a mismatch at the middle' },
+  // two-sum-ii: another pair, and a two-element array
+  { id: 'two-sum-ii', input: { numbers: [2, 7, 11, 15], target: 18 }, expected: [2, 3], why: 'pair in the middle, 1-indexed' },
+  { id: 'two-sum-ii', input: { numbers: [-1, 0], target: -1 }, expected: [1, 2], why: 'two elements, negative value' },
+  // trapping-rain-water: water on four bars, total 9
+  { id: 'trapping-rain-water', input: { height: [4, 2, 0, 3, 2, 5] }, expected: 9, why: 'four water bars, total 9' },
+  // longest-repeating-character-replacement: the shrink branch fires three times
+  { id: 'longest-repeating-character-replacement', input: { s: 'AABABBA', k: 1 }, expected: 4, why: 'stale max_count and left shrink' },
+  // permutation-in-string: a window that never matches
+  { id: 'permutation-in-string', input: { s1: 'ab', s2: 'eidboaoo' }, expected: false, why: 'no window matches s1' },
+  // minimum-window-substring: no valid window returns ""
+  { id: 'minimum-window-substring', input: { s: 'a', t: 'b' }, expected: '', why: 'no character of t appears in s' },
+  // sliding-window-maximum: k = 1 and a shrinking input that evicts the front
+  { id: 'sliding-window-maximum', input: { nums: [1, 3, -1], k: 1 }, expected: [1, 3, -1], why: 'k = 1, every element is a maximum' },
+  { id: 'sliding-window-maximum', input: { nums: [9, 8, 7, 6], k: 2 }, expected: [9, 8, 7], why: 'front eviction with k = 2' },
 ];
 
 // Both grouping axes: every known name is used, every problem is covered by
